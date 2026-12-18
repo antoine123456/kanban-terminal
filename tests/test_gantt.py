@@ -89,6 +89,9 @@ class SelectedRowTest(unittest.TestCase):
             app = KanbanApp(path, repo=None)
             async with app.run_test(size=(120, 30)) as pilot:
                 await pilot.press("G")
+                self.assertEqual(app.gantt_by, "task")      # G: the Gantt by task first
+                await pilot.press("v")                       # v: by agent
+                self.assertEqual(app.gantt_by, "agent")
                 await pilot.press("down")
                 self.assertEqual(app.gantt_row, 0)
                 await pilot.press("down", "down", "down")
@@ -99,10 +102,18 @@ class SelectedRowTest(unittest.TestCase):
                 self.assertEqual(app.gantt_row, 1)
                 await pilot.click("#gantt", offset=(5, gt.HEAD_LINES + 1))
                 self.assertIsNone(app.gantt_row)            # the lit one again: off
-                await pilot.press("G")                       # by task: rows start again
+                await pilot.press("down")
+                await pilot.press("v")                       # by task: rows start again
+                self.assertEqual(app.gantt_by, "task")
                 self.assertIsNone(app.gantt_row)
-                await pilot.press("G")                       # back to the board: ↑↓ move cards again
+                await pilot.press("escape")                  # Échap: back to the board, ↑↓ move cards again
+                self.assertIsNone(app.gantt_by)
                 self.assertFalse(app.check_action("gantt_row", ()))
+                self.assertFalse(app.check_action("gantt_view", ()))
+                await pilot.press("U", "escape")             # from the tests too
+                self.assertFalse(app.test_view)
+                await pilot.press("G", "G")                  # G again: the board
+                self.assertIsNone(app.gantt_by)
         try:
             asyncio.run(run())
         finally:
