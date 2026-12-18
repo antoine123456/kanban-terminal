@@ -38,7 +38,7 @@ Dans VS Code, ouvre un terminal dans le panneau du bas (⌃`), lance `kanban`, p
 
 | | |
 |---|---|
-| ← → ↑ ↓ (ou h j k l), clic | se déplacer ; **Entrée** : détail de la carte (notes, issues), où les flèches passent toujours d'une carte à l'autre |
+| ← → ↑ ↓ (ou h j k l), clic | se déplacer ; **Entrée** : détail de la carte (notes, issues), où les flèches passent toujours d'une carte à l'autre ; un clic à côté le ferme |
 | **⇧← ⇧→** (ou `<` `>`), **1 2 3 4** | déplacer la carte : À trier / À faire / En cours / Fait |
 | **⌥↑ ⌥↓** (ou **⇧↑ ⇧↓**) | monter / descendre la carte dans sa liste (et dans le fichier, dans sa section) : en haut, la plus prioritaire |
 | **a** | ajouter une carte dans la colonne où l'on est : « À trier », ou « À faire » / « En cours » / « Fait » dans la section de la carte choisie (demandée si la colonne est vide) |
@@ -75,7 +75,7 @@ La **ligne rouge ┃** montre l'avancement, et seuls des **marqueurs** la font b
 
 ### Vue Tests (U)
 
-**U** affiche les tests du projet comme l'ancien lanceur JUnit : une barre **verte** si tout passe, **rouge** dès qu'un test échoue, puis `Runs · Errors · Failures · Skipped`. En dessous, les échecs d'abord, puis les autres en gris. Les tests ne se lancent pas tout seuls : **r** les lance (et les relance). ↑↓ sur un test montre sa trace. **U** ou **Échap** : retour au tableau. En ligne de commande : `tests [dossier]`, qui renvoie le code 1 si c'est rouge.
+**U** affiche les tests du projet comme l'ancien lanceur JUnit : une barre **verte** si tout passe, **rouge** dès qu'un test échoue, puis `Runs · Errors · Failures · Skipped`. En dessous, les échecs d'abord, puis les autres en gris. Les tests ne se lancent pas tout seuls : **r** les lance (et les relance). ↑↓ sur un test montre sa trace ; **Entrée** ou **un clic** sur un échec ouvre son fichier à la ligne dans VS Code (`code -g`, sinon `$EDITOR`) — la dernière ligne de la trace qui est un fichier du projet, pas des bibliothèques (Python, pytest, Java / Kotlin, Jest…). **U** ou **Échap** : retour au tableau. En ligne de commande : `tests [dossier]`, qui renvoie le code 1 si c'est rouge.
 
 Les résultats sont lus dans des rapports **JUnit XML**, le format que savent écrire tous les outils de test. Le projet est trouvé en remontant à la racine git, puis :
 

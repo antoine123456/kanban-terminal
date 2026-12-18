@@ -114,6 +114,33 @@ class UnittestAdapterTest(unittest.TestCase):
         self.assertEqual(res.problem, "")
 
 
+class LocationTest(unittest.TestCase):
+    def test_python_trace_the_last_project_frame(self):
+        root = project({"tests/test_m.py": "x\n" * 20, "model.py": "y\n" * 20})
+        case = junit.Case("s", "test_x", status="failure", detail=(
+            f'Traceback (most recent call last):\n'
+            f'  File "{root}/tests/test_m.py", line 7, in test_x\n'
+            f'  File "{root}/model.py", line 12, in f\n'
+            f'  File "/usr/lib/python3/unittest/case.py", line 99, in assertEqual\n'
+            f'AssertionError: 1 != 2'))
+        self.assertEqual(junit.location(case, root), (os.path.realpath(f"{root}/model.py"), 12))
+
+    def test_pytest_relative_path(self):
+        root = project({"tests/test_a.py": "x\n" * 20})
+        case = junit.Case("s", "t", status="failure", detail="def test_a():\n>       assert 1 == 2\nE       assert 1 == 2\n\ntests/test_a.py:4: AssertionError")
+        self.assertEqual(junit.location(case, root), (os.path.realpath(f"{root}/tests/test_a.py"), 4))
+
+    def test_java_by_package(self):
+        root = project({"src/test/java/com/acme/FooTest.java": "x", "other/FooTest.java": "x"})
+        case = junit.Case("s", "t", "com.acme.FooTest", status="failure",
+                          detail="org.opentest4j.AssertionFailedError: expected\n\tat org.junit.Assert.fail(Assert.java:89)\n\tat com.acme.FooTest.t(FooTest.java:31)")
+        self.assertEqual(junit.location(case, root), (os.path.realpath(f"{root}/src/test/java/com/acme/FooTest.java"), 31))
+
+    def test_nothing_of_the_project(self):
+        root = project({})
+        self.assertIsNone(junit.location(junit.Case("s", "t", status="error", detail='File "/usr/lib/x.py", line 3'), root))
+
+
 class ViewTest(unittest.TestCase):
     def test_U_shows_the_bar_and_blocks_card_keys(self):
         from kanban_terminal.app import KanbanApp
@@ -132,6 +159,12 @@ class ViewTest(unittest.TestCase):
                     if app.tests is not None and not app.tests_running:
                         break
                 self.assertFalse(app.tests.ok)
+                opened = []
+                app.open_at = lambda path, line: opened.append((os.path.basename(path), line))
+                await pilot.press("enter")                       # the 1st failure: its file at the line
+                await pilot.pause()
+                self.assertEqual(opened[0][0], "test_demo.py")
+                self.assertIn(opened[0][1], (4, 5, 9))
                 self.assertFalse(app.check_action("move_to", ("done",)))
                 self.assertTrue(app.check_action("reload", ()))
                 await pilot.press("U")

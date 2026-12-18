@@ -20,6 +20,7 @@ import argparse
 import glob
 import hashlib
 import os
+import re
 import shlex
 import shutil
 import subprocess
@@ -75,6 +76,49 @@ class Result:
     @property
     def failures(self) -> list[Case]:
         return [c for c in self.cases if c.bad]
+
+
+# ── where a failure is: its file and line, read in the trace ──
+FRAMES = [
+    re.compile(r'File "(?P<f>[^"]+)", line (?P<l>\d+)'),                       # Python
+    re.compile(r"\bat [\w$.<>]+\((?P<f>[\w$]+\.(?:java|kt|scala|groovy)):(?P<l>\d+)\)"),  # Java, Kotlin
+    re.compile(r"(?P<f>(?:[A-Za-z]:)?[\w./\\~-]+\.\w+):(?P<l>\d+)(?::\d+)?"),   # pytest, Jest, cargo… path:line[:col]
+]
+SKIP_DIRS = {".git", ".venv", "venv", "node_modules", "build", "target", "dist", "__pycache__", ".tox"}
+
+
+def _find(root: str, name: str, classname: str = "") -> str | None:
+    """A file named ``name`` in the project; with several, the one whose path
+    matches the Java package (com.acme.Foo → com/acme/Foo.java)."""
+    hits = []
+    for d, dirs, files in os.walk(root):
+        dirs[:] = [x for x in dirs if x not in SKIP_DIRS]
+        if name in files:
+            hits.append(os.path.join(d, name))
+    pkg = os.sep.join(classname.split(".")[:-1])
+    return next((h for h in hits if pkg and pkg + os.sep in h), hits[0] if hits else None)
+
+
+def location(case: Case, root: str) -> tuple[str, int] | None:
+    """The file and line of a failure: the last frame of its trace that is a
+    file of the project (not the libraries'), so the test or the code it calls."""
+    found = None
+    text = case.detail + "\n" + case.message
+    for line in text.splitlines():
+        for rx in FRAMES:
+            hit = False
+            for m in rx.finditer(line):
+                f, n = m.group("f"), int(m.group("l"))
+                path = f if os.path.isabs(f) else os.path.join(root, f)
+                if not os.path.isfile(path) and rx is FRAMES[1]:
+                    path = _find(root, f, case.classname) or path
+                path = os.path.realpath(path)
+                if os.path.isfile(path) and path.startswith(os.path.realpath(root) + os.sep) \
+                        and not any(p in SKIP_DIRS for p in path.split(os.sep)):
+                    found, hit = (path, n), True
+            if hit:
+                break   # this line's frame is read; path:line patterns are the fallback
+    return found
 
 
 # ── reading the reports ──

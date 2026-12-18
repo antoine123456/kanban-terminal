@@ -309,11 +309,15 @@ class Detail(ModalScreen[None]):
         if body is not None:
             self.query_one("#detail-body", Static).update(body)
 
+    def on_click(self, e: events.Click) -> None:
+        if e.widget is self:   # outside the box: closed
+            self.dismiss(None)
+
     def action_close(self) -> None:
         self.dismiss(None)
 
 
-HELP = """[b]Se déplacer[/b]  ←→ colonne · ↑↓ carte · Entrée détail (les flèches y passent d'une carte à l'autre) · clic : sélectionner, re-clic : détail
+HELP = """[b]Se déplacer[/b]  ←→ colonne · ↑↓ carte · Entrée détail (les flèches y passent d'une carte à l'autre, un clic à côté le ferme) · clic : sélectionner, re-clic : détail
 [b]Déplacer la carte[/b]  ⇧← ⇧→ (ou < >) · 1 À trier · 2 À faire · 3 En cours · 4 Fait · ⌥↑ ⌥↓ (ou ⇧↑ ⇧↓) monter / descendre (en haut = prioritaire)
 [b]Écrire[/b]  a ajouter dans la colonne où l'on est (À trier, ou À faire / En cours / Fait dans la section de la carte choisie) · e modifier le texte (↑↓ début / fin ; long, il s'affiche en entier dessous) · E ouvrir dans l'éditeur à la ligne
 [b]GitHub[/b]  o ouvrir l'issue · i créer l'issue de la carte · c fermer / rouvrir l'issue · g actualiser
@@ -321,7 +325,7 @@ HELP = """[b]Se déplacer[/b]  ←→ colonne · ↑↓ carte · Entrée détail
 [b]Filtres[/b]  / chercher · t choisir le tag (par groupes : jalons, type, thèmes) · s section · f cacher « Fait » · w texte complet · Échap tout effacer
 [b]Plein écran[/b]  double clic sur une colonne (ou z) : elle seule, sur toute la largeur · ←→ la colonne voisine · Échap (ou re-double clic) : les quatre
 [b]Gantt[/b]  G : le Gantt par tâche, v : par agent / par tâche, G ou Échap : retour au tableau · notes « gantt: a-b », lignes agents: / unit: / start: dans Règles · ligne rouge = avancement (cartes cochées, notes « at: 60% »), ┊ = horloge · ↑↓ (j k) ou un clic : éclaire une ligne d'un bout à l'autre
-[b]Tests[/b]  U : la barre verte / rouge façon JUnit (pytest, unittest, Maven, Gradle) · r lancer / relancer · ↑↓ un test → sa trace · U ou Échap : retour au tableau · commande : tests
+[b]Tests[/b]  U : la barre verte / rouge façon JUnit (pytest, unittest, Maven, Gradle) · r lancer / relancer · ↑↓ un test → sa trace · Entrée ou clic sur un échec : son fichier à la ligne dans VS Code · U ou Échap : retour au tableau · commande : tests
 [b]Fichier[/b]  rechargé tout seul quand il change · r recharger · q quitter
 [b]Thème[/b]  clair / sombre comme VS Code (suit ses changements) · T basculer à la main
 [b]Claude[/b]  x traiter la carte avec Claude · X traiter « À trier » (Pending) · le tableau revient quand Claude se ferme"""
@@ -784,15 +788,17 @@ class KanbanApp(App):
 
     def action_editor(self) -> None:
         c = self.current()
-        if not c:
-            return
-        where = f"{self.board.path}:{c.line + 1}"
+        if c:
+            self.open_at(self.board.path, c.line + 1)
+
+    def open_at(self, path: str, line: int) -> None:
+        """The file at that line: in VS Code (code -g), else $EDITOR in this terminal."""
         if shutil.which("code"):
-            subprocess.Popen(["code", "-g", where])
+            subprocess.Popen(["code", "-g", f"{path}:{line}"])
             return
         editor = os.environ.get("EDITOR", "vi")
         with self.suspend():
-            subprocess.call([editor, f"+{c.line + 1}", self.board.path])
+            subprocess.call([editor, f"+{line}", path])
         self.reload()
 
     # ── Claude (#185): the board steps aside, Claude Code runs in this very
@@ -1118,11 +1124,29 @@ class KanbanApp(App):
         t = Text()
         t.append((c.message or c.status) + "\n", style="bold red" if c.bad else "yellow")
         root = junit.project_root(self.board.path)
+        if where := self.test_location(i):
+            t.append(f"Entrée ou clic : ouvrir {os.path.relpath(where[0], root)}:{where[1]}\n", style="cyan")
         detail = c.detail
         for r in {root, os.path.realpath(root)}:   # paths relative to the project
             detail = detail.replace(r + os.sep, "")
         t.append(detail, style=MUTED)
         w.update(t)
+
+    def test_location(self, i: int | None) -> tuple[str, int] | None:
+        tests = getattr(self, "shown_tests", [])
+        if i is None or i >= len(tests) or not tests[i].bad:
+            return None
+        return junit.location(tests[i], junit.project_root(self.board.path))
+
+    @on(OptionList.OptionSelected, "#tests-list")
+    def _test_selected(self, event: OptionList.OptionSelected) -> None:
+        """Entrée or a click on a failure: its file, at the line, in VS Code."""
+        where = self.test_location(event.option_index)
+        tests = getattr(self, "shown_tests", [])
+        if where:
+            self.open_at(*where)
+        elif event.option_index < len(tests) and tests[event.option_index].bad:
+            self.notify("Pas de fichier du projet dans la trace", timeout=2)
 
     @on(OptionList.OptionHighlighted, "#tests-list")
     def _test_highlighted(self, event: OptionList.OptionHighlighted) -> None:
