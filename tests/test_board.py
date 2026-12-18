@@ -95,6 +95,10 @@ class BoardTest(unittest.TestCase):
         self.b.add_issue(self.card("nouvelle"), 140, "v1")
         self.assertTrue(self.text().rstrip().endswith("- nouvelle idée (#140) @v1"))
 
+    def test_swap_with_notes(self):
+        self.b.swap(self.card("1. si la carte"), self.card("pourquoi"))
+        self.assertIn("## Pending\n\n- pourquoi des points\n- [ui] 1. si la carte ne tient pas\n  - sous-note\n", self.text())
+
     def test_tags_table_is_no_section(self):
         with open(self.path, "a", encoding="utf-8") as f:
             f.write("\n## Tags\n\n| @v1 | version 1 |\n")
@@ -151,6 +155,11 @@ class AppTest(unittest.TestCase):
                 await pilot.press(*"idee test", "enter")
                 await pilot.pause()
                 self.assertIn("- idee test", read(path))
+                self.assertEqual(app.current().text, "idee test")
+                await pilot.press("alt+up")                    # ⌥↑: above « pourquoi des points »
+                await pilot.pause()
+                self.assertIn("- idee test\n- pourquoi des points", read(path))
+                self.assertEqual(app.current().text, "idee test")   # still selected
                 app.save_screenshot(os.path.join(tempfile.gettempdir(), "kanban_terminal_test.svg"))
         try:
             asyncio.run(run())

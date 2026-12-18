@@ -176,6 +176,19 @@ class Board:
         lines[at:at] = block
         self._write(lines)
 
+    def swap(self, a: Card, b: Card) -> None:
+        """Two cards change places (each with its indented notes): ⌥↑ ⌥↓, the
+        higher in the file comes first."""
+        lines = self.read_lines()
+        i, j = self._locate(lines, a), self._locate(lines, b)
+        if i > j:
+            i, j = j, i
+        ni, nj = self._block(lines, i), self._block(lines, j)
+        first, second = lines[i:i + ni], lines[j:j + nj]
+        lines[j:j + nj] = first     # the lower one first: i stays right
+        lines[i:i + ni] = second
+        self._write(lines)
+
     def add(self, text: str, section: str | None = None, col: str = "todo") -> None:
         """A new card at the end of ``section`` (the inbox by default), in
         column ``col`` (todo · doing · done) outside the inbox."""

@@ -304,7 +304,7 @@ class Detail(ModalScreen[None]):
 
 
 HELP = """[b]Se déplacer[/b]  ←→ colonne · ↑↓ carte · Entrée détail (les flèches y passent d'une carte à l'autre) · clic : sélectionner, re-clic : détail
-[b]Déplacer la carte[/b]  ⇧← ⇧→ (ou < >) · 1 À trier · 2 À faire · 3 En cours · 4 Fait
+[b]Déplacer la carte[/b]  ⇧← ⇧→ (ou < >) · 1 À trier · 2 À faire · 3 En cours · 4 Fait · ⌥↑ ⌥↓ monter / descendre (en haut = prioritaire)
 [b]Écrire[/b]  a ajouter dans la colonne où l'on est (À trier, ou À faire / En cours / Fait dans la section de la carte choisie) · e modifier le texte (↑↓ début / fin ; long, il s'affiche en entier dessous) · E ouvrir dans l'éditeur à la ligne
 [b]GitHub[/b]  o ouvrir l'issue · i créer l'issue de la carte · c fermer / rouvrir l'issue · g actualiser
 [b]Tags[/b]  @volet1, @v2… colorent la barre de gauche · les autres s'écrivent en gras, en couleur, avant le texte · leur sens : « - @tag: description » dans Règles (montré par t et Entrée)
@@ -366,6 +366,7 @@ class KanbanApp(App):
         Binding("o", "open_issue", "issue"), Binding("i", "create_issue", show=False), Binding("c", "close_issue", show=False),
         Binding("slash", "search", "chercher"), Binding("t", "cycle_tag", "tag"), Binding("s", "cycle_section", show=False),
         Binding("f", "toggle_done", show=False), Binding("w", "toggle_wrap", show=False), Binding("escape", "back", show=False), Binding("z", "zoom", show=False),
+        Binding("alt+up", "reorder(-1)", show=False), Binding("alt+down", "reorder(1)", show=False),
         Binding("g", "refresh_gh", show=False), Binding("T", "toggle_mode", show=False), Binding("r", "reload", show=False),
         Binding("G", "toggle_gantt", "gantt"), Binding("U", "toggle_tests", "tests"),
         Binding("v", "gantt_view", "par agent / par tâche"),
@@ -666,6 +667,23 @@ class KanbanApp(App):
         i = keys.index(c.col) + step
         if 0 <= i < len(keys):
             self.action_move_to(keys[i])
+
+    def action_reorder(self, step: int) -> None:
+        """⌥↑ ⌥↓: the card goes up / down its list, in the file too (the higher,
+        the sooner). Within its section; « Fait » keeps its order (the last done on top)."""
+        key = self.focused_col()
+        c = self.current()
+        if not c:
+            return
+        if key == "done":
+            self.notify("« Fait » est rangé tout seul : le dernier fait en haut", timeout=2)
+            return
+        cards = self.shown.get(key) or []
+        i = cards.index(c) + step
+        if not 0 <= i < len(cards) or cards[i].section != c.section:
+            return
+        if self.guard(self.board.swap, c, cards[i]):
+            self.rebuild((c.text, c.section))
 
     def action_move_to(self, col: str) -> None:
         c = self.current()
