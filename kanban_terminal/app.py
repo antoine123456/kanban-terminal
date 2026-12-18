@@ -318,7 +318,7 @@ class Detail(ModalScreen[None]):
 
 
 HELP = """[b]Se déplacer[/b]  ←→ colonne · ↑↓ carte · Entrée détail (les flèches y passent d'une carte à l'autre, un clic à côté le ferme) · clic : sélectionner, re-clic : détail
-[b]Déplacer la carte[/b]  ⇧← ⇧→ (ou < >) · 1 À trier · 2 À faire · 3 En cours · 4 Fait · ⌥↑ ⌥↓ (ou ⇧↑ ⇧↓) monter / descendre (en haut = prioritaire)
+[b]Déplacer la carte[/b]  ⇧← ⇧→ (ou ⌥← ⌥→, < >) · 1 À trier · 2 À faire · 3 En cours · 4 Fait · ⌥↑ ⌥↓ (ou ⇧↑ ⇧↓) monter / descendre (en haut = prioritaire)
 [b]Écrire[/b]  a ajouter dans la colonne où l'on est (À trier, ou À faire / En cours / Fait dans la section de la carte choisie) · e modifier le texte (↑↓ début / fin ; long, il s'affiche en entier dessous) · E ouvrir dans l'éditeur à la ligne
 [b]GitHub[/b]  o ouvrir l'issue · i créer l'issue de la carte · c fermer / rouvrir l'issue · g actualiser
 [b]Tags[/b]  @volet1, @v2… colorent la barre de gauche · les autres s'écrivent en gras, en couleur, avant le texte · leur sens : « - @tag: description » dans Règles (montré par t et Entrée)
@@ -372,8 +372,9 @@ class KanbanApp(App):
     BINDINGS = [
         Binding("left,h", "col(-1)", "←", show=False),
         Binding("right,l", "col(1)", "→", show=False),
-        Binding("shift+left,less_than_sign", "move(-1)", "⇧← déplacer", show=False),
-        Binding("shift+right,greater_than_sign", "move(1)", "⇧→ déplacer"),
+        # ⌥←→ too: macOS terminals send them as « word left / right » (ESC b / ESC f, read as ctrl+←→)
+        Binding("shift+left,less_than_sign,alt+left,ctrl+left", "move(-1)", "⇧← déplacer", show=False),
+        Binding("shift+right,greater_than_sign,alt+right,ctrl+right", "move(1)", "⇧→ déplacer"),
         Binding("1", "move_to('inbox')", show=False), Binding("2", "move_to('todo')", show=False),
         Binding("3", "move_to('doing')", show=False), Binding("4", "move_to('done')", show=False),
         Binding("a", "add", "ajouter"), Binding("e", "edit", "modifier"), Binding("E", "editor", show=False),

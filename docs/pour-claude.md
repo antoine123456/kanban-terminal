@@ -38,6 +38,7 @@ enregistrement (numérotation du Pending, tags manquants). Donc :
 - [X] fait (#12) @v1 @bug       (#12) = l'issue GitHub · @tag = filtre / couleur
   - une note                    les lignes indentées sont les notes de la carte
 ## Correction                   les bugs corrigés
+## Réponses détaillées          les réponses aux questions (### une question), pas de cartes
 ## Plan                         le plan de la demande en cours (voir 4)
 ## Pending                      la boîte de réception de l'utilisateur
 - P1 @tag une demande           numérotées par kanban-tidy (P1, P2…)
@@ -49,8 +50,11 @@ enregistrement (numérotation du Pending, tags manquants). Donc :
 - Un point peut contenir un log collé (terminal, capture) : c'est la preuve du bug, lis-le.
 - Une fois traité, un point **sort du Pending** et devient une ligne `- [X] …` dans
   Idées (ou Correction pour un bug), avec ce qui a été fait, ses issues `(#n)` et ses tags.
-- Une question sans code : réponds sous le point avec une ligne `  → …`, et laisse-le
-  si l'utilisateur doit encore trancher.
+- Une question : la réponse détaillée va dans « ## Réponses détaillées » (au-dessus du
+  Plan, pas de cartes : le tableau l'ignore), sous un titre `### la question` ; sous le
+  point, une seule ligne `  → voir Réponses détaillées` (ou une réponse d'une ligne).
+  Le point sort du Pending une fois répondu, sauf si l'utilisateur doit encore
+  trancher : alors il reste, avec ce qu'il y a à décider.
 - Un tag nouveau : `kanban-tidy` l'ajoute au tableau « à décrire » ; donne-lui une
   vraie description quand tu sais ce qu'il veut dire.
 

@@ -99,6 +99,13 @@ class BoardTest(unittest.TestCase):
         self.b.swap(self.card("1. si la carte"), self.card("pourquoi"))
         self.assertIn("## Pending\n\n- pourquoi des points\n- [ui] 1. si la carte ne tient pas\n  - sous-note\n", self.text())
 
+    def test_answers_section_has_no_cards(self):
+        with open(self.path, "a", encoding="utf-8") as f:
+            f.write("\n## Réponses détaillées\n\n### P1 une question\n- un point de la réponse\n")
+        self.b.load()
+        self.assertNotIn("Réponses détaillées", self.b.work_sections)
+        self.assertFalse(any(c.section == "Réponses détaillées" for c in self.b.cards))
+
     def test_tags_table_is_no_section(self):
         with open(self.path, "a", encoding="utf-8") as f:
             f.write("\n## Tags\n\n| @v1 | version 1 |\n")
@@ -126,6 +133,10 @@ class AppTest(unittest.TestCase):
                 await pilot.press("down", "enter")             # « Correction »
                 await pilot.pause()
                 self.assertIn("- [ ] 1. si la carte ne tient pas @ui", read(path))
+                await pilot.press("alt+right")                 # ⌥→ : « En cours »
+                await pilot.pause()
+                self.assertIn("- [_] 1. si la carte ne tient pas @ui", read(path))
+                self.assertEqual(app.focused_col(), "doing")
                 await pilot.press("4")                         # → Fait
                 await pilot.pause()
                 self.assertIn("- [X] 1. si la carte ne tient pas @ui", read(path))
