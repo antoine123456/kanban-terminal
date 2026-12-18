@@ -319,8 +319,8 @@ class Detail(ModalScreen[None]):
 
 
 HELP = """[b]Se déplacer[/b]  ←→ colonne · ↑↓ carte · Entrée détail (les flèches y passent d'une carte à l'autre, un clic à côté le ferme) · clic : sélectionner, re-clic : détail
-[b]Déplacer la carte[/b]  ⇧← ⇧→ (ou ⌥← ⌥→, < >) · 1 À trier · 2 À faire · 3 En cours · 4 Fait · ⌥↑ ⌥↓ (ou ⇧↑ ⇧↓) monter / descendre (en haut = prioritaire)
-[b]Écrire[/b]  a ajouter dans la colonne où l'on est (À trier, ou À faire / En cours / Fait dans la section de la carte choisie) · e modifier le texte (↑↓ début / fin ; long, il s'affiche en entier dessous) · E ouvrir dans l'éditeur à la ligne
+[b]Déplacer la carte[/b]  ⇧← ⇧→ (ou ⌥← ⌥→, < >) — hors de « À trier » : la section de son jalon (@v1 → ## v1), un @bug dans Correction, sinon la première — · 1 À trier · 2 À faire · 3 En cours · 4 Fait · ⌥↑ ⌥↓ (ou ⇧↑ ⇧↓) monter / descendre (en haut = prioritaire)
+[b]Écrire[/b]  a ajouter dans la colonne où l'on est (À trier, ou À faire / En cours / Fait dans la section de la carte choisie, sinon la première) · e modifier le texte (↑↓ début / fin ; long, il s'affiche en entier dessous) · E ouvrir dans l'éditeur à la ligne
 [b]GitHub[/b]  o ouvrir l'issue · i créer l'issue de la carte · c fermer / rouvrir l'issue · g actualiser
 [b]Jalon[/b]  *v1 dans le texte d'une carte : elle va dans la section « ## v1 » (créée au besoin), sous le groupe de son premier tag (« ui: »), et garde @v1 — en l'écrivant ici (a, e) ou dans le fichier (kanban-tidy)
 [b]Tags[/b]  @volet1, @v2… colorent la barre de gauche · les autres s'écrivent en gras, en couleur, avant le texte · leur sens : « - @tag: description » dans Règles (montré par t et Entrée)
@@ -668,6 +668,8 @@ class KanbanApp(App):
 
     # ── actions ──
     def action_col(self, step: int) -> None:
+        if self.alt_arrow(step, sideways=True):   # ⌥←→ sent as Échap then the arrow
+            return
         keys = [k for k, _ in COLUMNS if not (k == "done" and self.hide_done)]
         cur = self.focused_col()
         i = keys.index(cur) if cur in keys else 1
@@ -707,20 +709,14 @@ class KanbanApp(App):
         c = self.current()
         if not c or c.col == col:
             return
-        if is_inbox(c.section) and col != "inbox":
-            ws = self.board.work_sections
-            if len(ws) == 1:
-                self._do_move(c, col, ws[0])
-            else:
-                self.push_screen(Choose(f"Dans quelle section ? « {c.text[:60]} »", ws),
-                                 lambda s: s and self._do_move(c, col, s))
-            return
-        self._do_move(c, col, None)
+        self._do_move(c, col, None)   # out of the inbox: its milestone's section, else the first (Board.move)
 
     def _do_move(self, c: Card, col: str, section: str | None) -> None:
-        key = (c.text, section or (self.board.inbox_section if col == "inbox" else c.section))
         if not self.guard(self.board.move, c, col, section):
             return
+        want = re.sub(r"^P\d+\s+", "", c.text)
+        card = next((x for x in self.board.cards if x.col == col and x.text == want), None)
+        key = (card.text, card.section) if card else None
         if self.zoomed:
             self.zoom(col)
         self.rebuild(key)
@@ -752,7 +748,8 @@ class KanbanApp(App):
         else:
             c = self.current()
             ws = self.board.work_sections
-            sec = c.section if c and not is_inbox(c.section) else ws[0] if len(ws) == 1 else None
+            # the selected card's section, else the first (*v1 in the text sends it to its own)
+            sec = c.section if c and not is_inbox(c.section) else next((s for s in ws if s.strip().lower() != "plan"), ws[0])
 
         def write(text, section):
             if not (text and text.strip() and (section or col == "inbox")):
@@ -769,11 +766,7 @@ class KanbanApp(App):
         def asked(text):
             if not (text and text.strip()):
                 return
-            if sec or col == "inbox" or STAR.search(text):   # *v1: its own section
-                write(text, sec or (None if col == "inbox" else self.board.work_sections[0]))
-            else:
-                self.push_screen(Choose(f"Dans quelle section ? « {text.strip()[:60]} »", self.board.work_sections),
-                                 lambda s: write(text, s))
+            write(text, sec)
         where = COL_NAMES[col] + (f" · {sec}" if sec else "")
         self.push_screen(Ask(f"Nouvelle carte (dans « {where} »)", placeholder="texte… (#12 pour une issue, @v1 pour un tag)",
                              tags=list(self.board.tag_counts())), asked)
@@ -998,13 +991,14 @@ class KanbanApp(App):
 
     ESC_WAIT = 0.1    # s: Échap and the arrow of a ⌥↑ come in the same read
 
-    def alt_arrow(self, step: int) -> bool:
-        """↑↓ right after Échap: it was ⌥↑ ⌥↓ — the card moves, Échap is forgotten."""
+    def alt_arrow(self, step: int, sideways: bool = False) -> bool:
+        """An arrow right after Échap: it was ⌥ + the arrow — ⌥↑↓ move the card
+        up / down, ⌥←→ to the next column; Échap is forgotten."""
         if self._esc is None:
             return False
         self._esc.stop()
         self._esc = None
-        self.action_reorder(step)
+        (self.action_move if sideways else self.action_reorder)(step)
         return True
 
     def _back_now(self) -> None:

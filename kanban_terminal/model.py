@@ -157,9 +157,22 @@ class Board:
         lines[i] = compose_line(card.mark, text.strip())
         self._write(lines)
 
+    def home_section(self, card: Card) -> str | None:
+        """Where a card leaving the inbox goes when no section is named: a bug
+        to « Correction » (or « Bugs ») when there is one, else the first
+        section of cards. (A card with a milestone goes to its own: see move.)"""
+        ws = self.work_sections
+        if "bug" in card.tags:
+            fix = next((s for s in ws if s.strip().lower() in ("correction", "corrections", "bugs", "bug")), None)
+            if fix:
+                return fix
+        return next((s for s in ws if s.strip().lower() != "plan"), ws[0] if ws else None)
+
     def move(self, card: Card, col: str, section: str | None = None) -> None:
         """Card to another column. Into or out of the inbox, the line moves to
-        that section (``section`` names the target when leaving the inbox)."""
+        that section. Leaving the inbox: ``section`` if named, else the section
+        of its milestone (@v1 → « ## v1 », made when missing, under its tag's
+        group, like *v1), else home_section."""
         lines = self.read_lines()
         i = self._locate(lines, card)
         body = lines[i][2:]
@@ -167,6 +180,14 @@ class Board:
         mark, rest = (m.group("mark"), m.group("body")) if m else (None, body)
         if mark and mark not in COL_OF_MARK:
             rest = f"{rest} @{mark}" if f"@{mark}" not in rest else rest  # [ui] → @ui
+        if col != "inbox" and is_inbox(card.section):
+            rest = PENDING_NUM.sub("", rest)   # « P3 », kanban-tidy's number in Pending
+            if section is None:
+                ms = next((t for t in TAG.findall(rest) if MILESTONE_TAG.fullmatch(t)), None)
+                if ms:
+                    rest += f" *{ms}"          # sort_milestones (in _write) takes it there
+                else:
+                    section = self.home_section(card)
         if col == "inbox":
             target = self.inbox_section
             new = f"- {rest}"

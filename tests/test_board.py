@@ -106,6 +106,18 @@ class BoardTest(unittest.TestCase):
         self.assertNotIn("Réponses détaillées", self.b.work_sections)
         self.assertFalse(any(c.section == "Réponses détaillées" for c in self.b.cards))
 
+    def test_out_of_the_inbox_by_its_tags(self):
+        with open(self.path, "a", encoding="utf-8") as f:
+            f.write("- P3 une version 1 @ui @v1\n- P4 un bug @bug\n")
+        self.b.load()
+        self.b.move(self.card("P3 une version 1"), "todo")      # its milestone: « ## v1 », group « ui: »
+        self.b.move(self.card("P4 un bug"), "doing")            # a bug: « Correction »
+        self.b.move(self.card("pourquoi"), "todo")           # nothing: the first section
+        got = {c.text: (c.section, c.group, c.col) for c in self.b.cards}
+        self.assertEqual(got["une version 1"], ("v1", "ui", "todo"))
+        self.assertEqual(got["un bug"], ("Correction", None, "doing"))
+        self.assertEqual(got["pourquoi des points"][0], "Idées")
+
     def test_tags_table_is_no_section(self):
         with open(self.path, "a", encoding="utf-8") as f:
             f.write("\n## Tags\n\n| @v1 | version 1 |\n")
@@ -128,15 +140,19 @@ class AppTest(unittest.TestCase):
                 self.assertEqual(len(app.shown["inbox"]), 2)
                 await pilot.press("left")                      # → À trier
                 self.assertEqual(app.focused_col(), "inbox")
-                await pilot.press("shift+right")               # out of the inbox: pick a section
+                await pilot.press("shift+right")               # out of the inbox: no menu, the first section
                 await pilot.pause()
-                await pilot.press("down", "enter")             # « Correction »
-                await pilot.pause()
-                self.assertIn("- [ ] 1. si la carte ne tient pas @ui", read(path))
-                await pilot.press("alt+right")                 # ⌥→ : « En cours »
-                await pilot.pause()
+                self.assertIn("- [ ] 1. si la carte ne tient pas @ui", read(path).split("## Idées")[1].split("##")[0])
+                self.assertEqual(app.focused_col(), "todo")
+                app.ESC_WAIT = 0.5
+                await pilot.press("escape", "right")           # ⌥→ as iTerm2 / Terminal.app send it: « En cours »
+                await asyncio.sleep(0.6)
                 self.assertIn("- [_] 1. si la carte ne tient pas @ui", read(path))
                 self.assertEqual(app.focused_col(), "doing")
+                app.ESC_WAIT = 0.1
+                await pilot.press("alt+left", "alt+right")     # ⌥← ⌥→ : « À faire » and back
+                await pilot.pause()
+                self.assertIn("- [_] 1. si la carte ne tient pas @ui", read(path))
                 await pilot.press("4")                         # → Fait
                 await pilot.pause()
                 self.assertIn("- [X] 1. si la carte ne tient pas @ui", read(path))
@@ -152,7 +168,7 @@ class AppTest(unittest.TestCase):
                 await pilot.pause()
                 await pilot.press(*"fini hier", "enter")
                 await pilot.pause()
-                self.assertIn("- [X] fini hier", read(path).split("## Correction")[1].split("##")[0])
+                self.assertIn("- [X] fini hier", read(path).split("## Idées")[1].split("##")[0])   # the moved card's
                 await pilot.press("left")                      # « En cours »
                 await pilot.press("a")
                 await pilot.pause()
