@@ -177,5 +177,36 @@ class ClickTest(unittest.TestCase):
             os.remove(path)
 
 
+class DetailNavTest(unittest.TestCase):
+    def test_arrows_in_the_detail(self):
+        from textual.widgets import Static
+        from kanban_terminal.app import Detail, KanbanApp
+        fd, path = tempfile.mkstemp(suffix=".md")
+        os.write(fd, SAMPLE.encode()); os.close(fd)
+
+        async def run():
+            app = KanbanApp(path, repo=None)
+            app.gh.available = False
+            async with app.run_test(size=(140, 20)) as pilot:
+                await pilot.press("left", "enter")                 # À trier, 1st card: detail
+                await pilot.pause()
+                self.assertIsInstance(app.screen, Detail)
+                body = lambda: str(app.screen.query_one("#detail-body", Static).render())
+                self.assertIn("si la carte", body())
+                await pilot.press("down")                          # the next card, detail still open
+                await pilot.pause()
+                self.assertIsInstance(app.screen, Detail)
+                self.assertIn("pourquoi des points", body())
+                await pilot.press("right")                         # À faire
+                await pilot.pause()
+                self.assertIn("page de connexion", body())
+                await pilot.press("escape")
+                self.assertEqual(app.focused_col(), "todo")        # the board followed
+        try:
+            asyncio.run(run())
+        finally:
+            os.remove(path)
+
+
 if __name__ == "__main__":
     unittest.main()

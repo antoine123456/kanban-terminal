@@ -248,22 +248,31 @@ class TagPicker(ModalScreen[str | None]):
 
 
 class Detail(ModalScreen[None]):
-    BINDINGS = [Binding("escape,enter,q", "close", "Fermer")]
+    """A card's detail (or the help). With ``nav``, the arrows keep moving on
+    the board underneath and the detail follows the card."""
+    BINDINGS = [Binding("escape,enter,q", "close", "Fermer"),
+                Binding("up,k", "nav(0, -1)", show=False), Binding("down,j", "nav(0, 1)", show=False),
+                Binding("left,h", "nav(-1, 0)", show=False), Binding("right,l", "nav(1, 0)", show=False)]
 
-    def __init__(self, body: Text):
+    def __init__(self, body: Text, nav=None):
         super().__init__()
-        self.body = body
+        self.body, self.nav = body, nav
 
     def compose(self) -> ComposeResult:
         with Vertical(classes="dialog wide"):
-            yield Static(self.body)
-            yield Label("Échap pour fermer", classes="dlg-hint")
+            yield Static(self.body, id="detail-body")
+            yield Label("↑↓←→ carte suivante · Échap pour fermer" if self.nav else "Échap pour fermer", classes="dlg-hint")
+
+    def action_nav(self, dx: int, dy: int) -> None:
+        body = self.nav(dx, dy) if self.nav else None
+        if body is not None:
+            self.query_one("#detail-body", Static).update(body)
 
     def action_close(self) -> None:
         self.dismiss(None)
 
 
-HELP = """[b]Se déplacer[/b]  ←→ colonne · ↑↓ carte · Entrée détail · clic : sélectionner, re-clic : détail
+HELP = """[b]Se déplacer[/b]  ←→ colonne · ↑↓ carte · Entrée détail (les flèches y passent d'une carte à l'autre) · clic : sélectionner, re-clic : détail
 [b]Déplacer la carte[/b]  ⇧← ⇧→ (ou < >) · 1 À trier · 2 À faire · 3 En cours · 4 Fait
 [b]Écrire[/b]  a ajouter (dans À trier) · e modifier le texte · E ouvrir dans l'éditeur à la ligne
 [b]GitHub[/b]  o ouvrir l'issue · i créer l'issue de la carte · c fermer / rouvrir l'issue · g actualiser
@@ -519,7 +528,7 @@ class KanbanApp(App):
         self.query_one("#bar", Static).update(bar)
 
     def focused_col(self) -> str:
-        w = self.focused
+        w = self.screen_stack[0].focused if self.screen_stack else None   # the board's, under a dialog too
         if isinstance(w, OptionList) and (w.id or "").startswith("list-"):
             return w.id[5:]
         return "todo"
@@ -607,7 +616,8 @@ class KanbanApp(App):
         keys = [k for k, _ in COLUMNS if not (k == "done" and self.hide_done)]
         cur = self.focused_col()
         i = keys.index(cur) if cur in keys else 1
-        self.query_one(f"#list-{keys[(i + step) % len(keys)]}", OptionList).focus()
+        ol = self.query_one(f"#list-{keys[(i + step) % len(keys)]}", OptionList)
+        ol.screen.set_focus(ol)   # now (focus() waits): an open detail reads it at once
 
     def action_move(self, step: int) -> None:
         keys = [k for k, _ in COLUMNS]
@@ -987,9 +997,24 @@ class KanbanApp(App):
         self.push_screen(Detail(Text.from_markup(HELP)))
 
     def action_detail(self) -> None:
+        t = self.detail_text()
+        if t is not None:
+            self.push_screen(Detail(t, nav=self.detail_nav))
+
+    def detail_nav(self, dx: int, dy: int) -> Text | None:
+        """The arrows in an open detail: the card above / below, the next column."""
+        if dx:
+            self.action_col(dx)
+        else:
+            ol = self.query_one(f"#list-{self.focused_col()}", OptionList)
+            (ol.action_cursor_up if dy < 0 else ol.action_cursor_down)()
+        self.update_detail()
+        return self.detail_text() or Text("—", style=MUTED)
+
+    def detail_text(self) -> Text | None:
         c = self.current()
         if not c:
-            return
+            return None
         t = Text()
         t.append(f"{COL_NAMES[c.col]} · {c.section}", style=f"bold {self.section_color(c.section)}")
         if c.group:
@@ -1010,7 +1035,7 @@ class KanbanApp(App):
             t.append(f"\n#{n} ", style="green" if st == "closed" else "cyan")
             t.append(f"{i.get('title', '')}  ", style="")
             t.append(f"{st or '?'} · {self.gh.milestone(n) or 'sans milestone'}", style=MUTED)
-        self.push_screen(Detail(t))
+        return t
 
 
 def tolerant_input() -> None:
