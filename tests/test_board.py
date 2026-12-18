@@ -160,6 +160,18 @@ class AppTest(unittest.TestCase):
                 await pilot.pause()
                 self.assertIn("- idee test\n- pourquoi des points", read(path))
                 self.assertEqual(app.current().text, "idee test")   # still selected
+                await pilot.press("shift+down")                # ⇧↓ too
+                await pilot.pause()
+                self.assertIn("- pourquoi des points\n- idee test", read(path))
+                app.tag = "ui"                                 # a filter, to see Échap leave it alone
+                app.ESC_WAIT = 0.5                             # (the pilot is slower than a terminal's single read)
+                await pilot.press("escape", "up")              # ⌥↑ as iTerm2 « Esc+ » sends it
+                await asyncio.sleep(0.6)
+                self.assertIn("- idee test\n- pourquoi des points", read(path))
+                self.assertEqual(app.tag, "ui")
+                await pilot.press("escape")                    # Échap alone: still clears
+                await asyncio.sleep(0.6)
+                self.assertIsNone(app.tag)
                 app.save_screenshot(os.path.join(tempfile.gettempdir(), "kanban_terminal_test.svg"))
         try:
             asyncio.run(run())
@@ -224,6 +236,7 @@ class ZoomTest(unittest.TestCase):
                 await pilot.press("right")                               # the next column, full screen
                 self.assertEqual(app.zoomed, "todo")
                 await pilot.press("escape")                              # the four columns
+                await asyncio.sleep(0.1)
                 self.assertIsNone(app.zoomed)
                 self.assertTrue(app.query_one("#col-todo").display)
                 await pilot.press("z")

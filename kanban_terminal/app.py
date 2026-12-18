@@ -83,6 +83,16 @@ class CardList(OptionList):
             self.highlighted = i
         self._armed = None
 
+    # ⌥↑ sent as « Échap » then ↑ (iTerm2 « Esc+ », Terminal.app « Option as
+    # Meta »): the app holds Échap a moment, the arrow turns it into ⌥↑.
+    def action_cursor_up(self) -> None:
+        if not self.app.alt_arrow(-1):
+            super().action_cursor_up()
+
+    def action_cursor_down(self) -> None:
+        if not self.app.alt_arrow(1):
+            super().action_cursor_down()
+
     def _open(self) -> None:
         self._pending = None
         if self.screen is self.app.screen:
@@ -304,7 +314,7 @@ class Detail(ModalScreen[None]):
 
 
 HELP = """[b]Se déplacer[/b]  ←→ colonne · ↑↓ carte · Entrée détail (les flèches y passent d'une carte à l'autre) · clic : sélectionner, re-clic : détail
-[b]Déplacer la carte[/b]  ⇧← ⇧→ (ou < >) · 1 À trier · 2 À faire · 3 En cours · 4 Fait · ⌥↑ ⌥↓ monter / descendre (en haut = prioritaire)
+[b]Déplacer la carte[/b]  ⇧← ⇧→ (ou < >) · 1 À trier · 2 À faire · 3 En cours · 4 Fait · ⌥↑ ⌥↓ (ou ⇧↑ ⇧↓) monter / descendre (en haut = prioritaire)
 [b]Écrire[/b]  a ajouter dans la colonne où l'on est (À trier, ou À faire / En cours / Fait dans la section de la carte choisie) · e modifier le texte (↑↓ début / fin ; long, il s'affiche en entier dessous) · E ouvrir dans l'éditeur à la ligne
 [b]GitHub[/b]  o ouvrir l'issue · i créer l'issue de la carte · c fermer / rouvrir l'issue · g actualiser
 [b]Tags[/b]  @volet1, @v2… colorent la barre de gauche · les autres s'écrivent en gras, en couleur, avant le texte · leur sens : « - @tag: description » dans Règles (montré par t et Entrée)
@@ -366,7 +376,7 @@ class KanbanApp(App):
         Binding("o", "open_issue", "issue"), Binding("i", "create_issue", show=False), Binding("c", "close_issue", show=False),
         Binding("slash", "search", "chercher"), Binding("t", "cycle_tag", "tag"), Binding("s", "cycle_section", show=False),
         Binding("f", "toggle_done", show=False), Binding("w", "toggle_wrap", show=False), Binding("escape", "back", show=False), Binding("z", "zoom", show=False),
-        Binding("alt+up", "reorder(-1)", show=False), Binding("alt+down", "reorder(1)", show=False),
+        Binding("alt+up,shift+up", "reorder(-1)", show=False), Binding("alt+down,shift+down", "reorder(1)", show=False),
         Binding("g", "refresh_gh", show=False), Binding("T", "toggle_mode", show=False), Binding("r", "reload", show=False),
         Binding("G", "toggle_gantt", "gantt"), Binding("U", "toggle_tests", "tests"),
         Binding("v", "gantt_view", "par agent / par tâche"),
@@ -393,6 +403,7 @@ class KanbanApp(App):
         self.wrap = False
         self.shown: dict[str, list[Card]] = {}
         self.zoomed: str | None = None     # the column shown full screen (double click, z)
+        self._esc = None                   # Échap held a moment (see alt_arrow)
         self.gantt_by: str | None = None   # None: the board · "agent" / "task": the Gantt view
         self.gantt_row: int | None = None  # the Gantt row lit up (↑↓ or a click), None: none
         self.test_view = False             # U: the JUnit-style test view
@@ -970,7 +981,25 @@ class KanbanApp(App):
             self.action_toggle_gantt()
         elif self.test_view:
             self.action_toggle_tests()
-        elif self.zoomed:
+        elif self._esc is None and isinstance(self.focused, CardList):
+            self._esc = self.set_timer(self.ESC_WAIT, self._back_now)   # maybe ⌥ + an arrow
+        else:
+            self._back_now()
+
+    ESC_WAIT = 0.1    # s: Échap and the arrow of a ⌥↑ come in the same read
+
+    def alt_arrow(self, step: int) -> bool:
+        """↑↓ right after Échap: it was ⌥↑ ⌥↓ — the card moves, Échap is forgotten."""
+        if self._esc is None:
+            return False
+        self._esc.stop()
+        self._esc = None
+        self.action_reorder(step)
+        return True
+
+    def _back_now(self) -> None:
+        self._esc = None
+        if self.zoomed:
             self.zoom(None)
         else:
             self.action_clear_filters()
