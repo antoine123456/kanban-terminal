@@ -37,10 +37,13 @@ LATER = "plus-tard"  # the tag that puts a card aside
 
 class CardList(OptionList):
     """A column. A click selects the card; a click on the card already
-    selected (in the focused column) opens its detail."""
+    selected (in the focused column) opens its detail — a moment later, so
+    that a double click (the column full screen) doesn't open it."""
 
     _focused_at = 0.0
     _armed: int | None = None
+    _pending = None   # the detail about to open
+    DOUBLE = 0.3      # s
 
     def _on_focus(self, event: events.Focus) -> None:
         self._focused_at = time.monotonic()
@@ -65,14 +68,25 @@ class CardList(OptionList):
 
     async def _on_click(self, event: events.Click) -> None:
         event.prevent_default()
+        if event.chain >= 2:   # a double click: the app zooms, no detail
+            if self._pending:
+                self._pending.stop()
+                self._pending = None
+            self._armed = None
+            return
         i = event.style.meta.get("option")
         if i is None:
             return
         if i == self._armed:
-            self.action_select()
+            self._pending = self.set_timer(self.DOUBLE, self._open)
         else:
             self.highlighted = i
         self._armed = None
+
+    def _open(self) -> None:
+        self._pending = None
+        if self.screen is self.app.screen:
+            self.action_select()
 
 
 # ── Tags: groups and completion ──
@@ -295,6 +309,7 @@ HELP = """[b]Se déplacer[/b]  ←→ colonne · ↑↓ carte · Entrée détail
 [b]GitHub[/b]  o ouvrir l'issue · i créer l'issue de la carte · c fermer / rouvrir l'issue · g actualiser
 [b]Tags[/b]  @volet1, @v2… colorent la barre de gauche · les autres s'écrivent en gras, en couleur, avant le texte · leur sens : « - @tag: description » dans Règles (montré par t et Entrée)
 [b]Filtres[/b]  / chercher · t choisir le tag (par groupes : jalons, type, thèmes) · s section · f cacher « Fait » · w texte complet · Échap tout effacer
+[b]Plein écran[/b]  double clic sur une colonne (ou z) : elle seule, sur toute la largeur · ←→ la colonne voisine · Échap (ou re-double clic) : les quatre
 [b]Gantt[/b]  G : le Gantt par tâche, v : par agent / par tâche, G ou Échap : retour au tableau · notes « gantt: a-b », lignes agents: / unit: / start: dans Règles · ligne rouge = avancement (cartes cochées, notes « at: 60% »), ┊ = horloge · ↑↓ (j k) ou un clic : éclaire une ligne d'un bout à l'autre
 [b]Tests[/b]  U : la barre verte / rouge façon JUnit (pytest, unittest, Maven, Gradle) · r lancer / relancer · ↑↓ un test → sa trace · U ou Échap : retour au tableau · commande : tests
 [b]Fichier[/b]  rechargé tout seul quand il change · r recharger · q quitter
@@ -311,6 +326,8 @@ class KanbanApp(App):
     .col { width: 1fr; height: 1fr; border: round $panel-lighten-2; padding: 0; }
     .col:focus-within { border: round $accent; }
     .col.hidden { display: none; }
+    #board.zoom .col { display: none; }
+    #board.zoom .col.zoomed { display: block; }
     .col-title { height: 1; padding: 0 1; text-style: bold; color: $muted; }
     .col OptionList { height: 1fr; border: none; padding: 0; background: transparent; scrollbar-size-vertical: 1; }
     .col OptionList:focus { border: none; }
@@ -348,7 +365,7 @@ class KanbanApp(App):
         Binding("a", "add", "ajouter"), Binding("e", "edit", "modifier"), Binding("E", "editor", show=False),
         Binding("o", "open_issue", "issue"), Binding("i", "create_issue", show=False), Binding("c", "close_issue", show=False),
         Binding("slash", "search", "chercher"), Binding("t", "cycle_tag", "tag"), Binding("s", "cycle_section", show=False),
-        Binding("f", "toggle_done", show=False), Binding("w", "toggle_wrap", show=False), Binding("escape", "back", show=False),
+        Binding("f", "toggle_done", show=False), Binding("w", "toggle_wrap", show=False), Binding("escape", "back", show=False), Binding("z", "zoom", show=False),
         Binding("g", "refresh_gh", show=False), Binding("T", "toggle_mode", show=False), Binding("r", "reload", show=False),
         Binding("G", "toggle_gantt", "gantt"), Binding("U", "toggle_tests", "tests"),
         Binding("v", "gantt_view", "par agent / par tâche"),
@@ -374,6 +391,7 @@ class KanbanApp(App):
         self.hide_done = False
         self.wrap = False
         self.shown: dict[str, list[Card]] = {}
+        self.zoomed: str | None = None     # the column shown full screen (double click, z)
         self.gantt_by: str | None = None   # None: the board · "agent" / "task": the Gantt view
         self.gantt_row: int | None = None  # the Gantt row lit up (↑↓ or a click), None: none
         self.test_view = False             # U: the JUnit-style test view
@@ -634,7 +652,10 @@ class KanbanApp(App):
         keys = [k for k, _ in COLUMNS if not (k == "done" and self.hide_done)]
         cur = self.focused_col()
         i = keys.index(cur) if cur in keys else 1
-        ol = self.query_one(f"#list-{keys[(i + step) % len(keys)]}", OptionList)
+        key = keys[(i + step) % len(keys)]
+        if self.zoomed:   # full screen: ←→ show the next column, full screen too
+            self.zoom(key)
+        ol = self.query_one(f"#list-{key}", OptionList)
         ol.screen.set_focus(ol)   # now (focus() waits): an open detail reads it at once
 
     def action_move(self, step: int) -> None:
@@ -664,6 +685,8 @@ class KanbanApp(App):
         key = (c.text, section or (self.board.inbox_section if col == "inbox" else c.section))
         if not self.guard(self.board.move, c, col, section):
             return
+        if self.zoomed:
+            self.zoom(col)
         self.rebuild(key)
         self.query_one(f"#list-{col}", OptionList).focus()
         self.call_after_refresh(self.rebuild, key)
@@ -889,9 +912,28 @@ class KanbanApp(App):
             self.gantt_row = (0 if step > 0 else n - 1) if self.gantt_row is None else (self.gantt_row + step) % n
             self.draw_gantt()
 
+    # ── one column full screen ──
+    def zoom(self, col: str | None) -> None:
+        self.zoomed = col
+        self.query_one("#board").set_class(bool(col), "zoom")
+        for key, _ in COLUMNS:
+            self.query_one(f"#col-{key}").set_class(key == col, "zoomed")
+        self.call_after_refresh(self.rebuild)   # the cards get the whole width
+
+    def action_zoom(self) -> None:
+        """z: the column full screen, and back."""
+        self.zoom(None if self.zoomed else self.focused_col())
+
     def on_click(self, e: events.Click) -> None:
-        """A click on a Gantt row lights it up; on the lit one, puts it out."""
+        """A double click on a column shows it full screen (again: the four).
+        In the Gantt, a click on a row lights it up; on the lit one, puts it out."""
         if not self.gantt_by:
+            if e.chain == 2 and not self.test_view and e.widget:
+                col = next((w.id[4:] for w in e.widget.ancestors_with_self if (w.id or "").startswith("col-")), None)
+                if col:
+                    self.zoom(None if self.zoomed else col)
+                    ol = self.query_one(f"#list-{col}", OptionList)
+                    ol.screen.set_focus(ol)
             return
         w = self.query_one("#gantt", Static)
         off = e.get_content_offset(w)
@@ -904,12 +946,14 @@ class KanbanApp(App):
             self.draw_gantt()
 
     def action_back(self) -> None:
-        """Échap: from the Gantt or the test view, back to the board; on the
-        board, the filters cleared."""
+        """Échap: from the Gantt or the test view, back to the board; from a
+        column full screen, the four columns; on the board, the filters cleared."""
         if self.gantt_by:
             self.action_toggle_gantt()
         elif self.test_view:
             self.action_toggle_tests()
+        elif self.zoomed:
+            self.zoom(None)
         else:
             self.action_clear_filters()
 

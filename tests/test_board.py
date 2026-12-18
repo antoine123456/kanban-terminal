@@ -177,6 +177,7 @@ class ClickTest(unittest.TestCase):
                 self.assertNotIsInstance(app.screen, Detail)
                 await asyncio.sleep(0.2)
                 await pilot.click("#list-inbox", offset=(3, 1))     # same card again → detail
+                await asyncio.sleep(0.4)                             # (a moment later: not a double click)
                 await pilot.pause()
                 self.assertIsInstance(app.screen, Detail)
                 await pilot.press("escape")
@@ -185,6 +186,39 @@ class ClickTest(unittest.TestCase):
                 await pilot.pause()
                 self.assertEqual(lst.highlighted, 0)
                 self.assertNotIsInstance(app.screen, Detail)
+        try:
+            asyncio.run(run())
+        finally:
+            os.remove(path)
+
+
+class ZoomTest(unittest.TestCase):
+    def test_double_click_full_screen(self):
+        from kanban_terminal.app import Detail, KanbanApp
+        fd, path = tempfile.mkstemp(suffix=".md")
+        os.write(fd, SAMPLE.encode()); os.close(fd)
+
+        async def run():
+            app = KanbanApp(path, repo=None)
+            app.gh.available = False
+            async with app.run_test(size=(140, 16)) as pilot:
+                await pilot.pause()
+                await pilot.click("#list-inbox", offset=(3, 0))
+                await asyncio.sleep(0.2)
+                await pilot.double_click("#list-inbox", offset=(3, 0))   # on the selected card: no detail
+                await asyncio.sleep(0.4)
+                await pilot.pause()
+                self.assertNotIsInstance(app.screen, Detail)
+                self.assertEqual(app.zoomed, "inbox")
+                self.assertFalse(app.query_one("#col-todo").display)
+                self.assertGreater(app.query_one("#col-inbox").size.width, 100)
+                await pilot.press("right")                               # the next column, full screen
+                self.assertEqual(app.zoomed, "todo")
+                await pilot.press("escape")                              # the four columns
+                self.assertIsNone(app.zoomed)
+                self.assertTrue(app.query_one("#col-todo").display)
+                await pilot.press("z")
+                self.assertEqual(app.zoomed, "todo")
         try:
             asyncio.run(run())
         finally:

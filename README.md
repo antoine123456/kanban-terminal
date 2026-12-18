@@ -44,6 +44,7 @@ Dans VS Code, ouvre un terminal dans le panneau du bas (⌃`), lance `kanban`, p
 | **e** / **E** | modifier le texte (dans le champ, ↑↓ vont au début / à la fin ; un texte long s'affiche en entier dessous, sur plusieurs lignes) / ouvrir le fichier à la ligne dans VS Code (`code -g`) ou `$EDITOR` |
 | **o** · **i** · **c** · **g** | GitHub : ouvrir l'issue · créer l'issue de la carte (milestone d'après son tag) · fermer / rouvrir · actualiser |
 | **/** · **t** · **s** · **f** · **w** | chercher · filtrer par tag (@v1…) · par section · cacher « Fait » · texte complet sur plusieurs lignes |
+| double clic sur une colonne, **z** | la colonne seule, en plein écran ; ←→ passent à la voisine ; **Échap** (ou un autre double clic) revient aux quatre |
 | **x** · **X** | Claude Code : traiter la carte choisie · traiter toute la boîte « À trier » (voir plus bas) |
 | **Échap** · **r** · **T** · **?** · **q** | effacer les filtres (dans le Gantt ou les tests : retour au tableau) · recharger · clair / sombre · aide · quitter |
 
