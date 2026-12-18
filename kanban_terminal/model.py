@@ -176,10 +176,12 @@ class Board:
         lines[at:at] = block
         self._write(lines)
 
-    def add(self, text: str, section: str | None = None) -> None:
+    def add(self, text: str, section: str | None = None, col: str = "todo") -> None:
+        """A new card at the end of ``section`` (the inbox by default), in
+        column ``col`` (todo · doing · done) outside the inbox."""
         lines = self.read_lines()
         target = section or self.inbox_section
-        line = f"- {text.strip()}" if is_inbox(target) else compose_line(" ", text)
+        line = f"- {text.strip()}" if is_inbox(target) else compose_line(MARK_OF[col], text.strip())
         at = section_end(lines, target) if target else None
         if at is None:
             lines += ["", "## Pending", "", line] if not target else [line]

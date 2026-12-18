@@ -132,6 +132,20 @@ class AppTest(unittest.TestCase):
                 self.assertEqual(app.tag, "ui")
                 self.assertEqual(sum(len(v) for v in app.shown.values()), 1)
                 await pilot.press("escape")
+                self.assertEqual(app.focused_col(), "done")
+                await pilot.press("a")                         # in « Fait », the section of its card
+                await pilot.pause()
+                await pilot.press(*"fini hier", "enter")
+                await pilot.pause()
+                self.assertIn("- [X] fini hier", read(path).split("## Correction")[1].split("##")[0])
+                await pilot.press("left")                      # « En cours »
+                await pilot.press("a")
+                await pilot.pause()
+                await pilot.press(*"en route", "enter")
+                await pilot.pause()
+                self.assertIn("- [_] en route", read(path).split("## Idées")[1].split("##")[0])
+                self.assertEqual(app.current().text, "en route")
+                await pilot.press("left", "left")              # « À trier »
                 await pilot.press("a")
                 await pilot.pause()
                 await pilot.press(*"idee test", "enter")

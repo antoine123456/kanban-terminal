@@ -274,7 +274,7 @@ class Detail(ModalScreen[None]):
 
 HELP = """[b]Se déplacer[/b]  ←→ colonne · ↑↓ carte · Entrée détail (les flèches y passent d'une carte à l'autre) · clic : sélectionner, re-clic : détail
 [b]Déplacer la carte[/b]  ⇧← ⇧→ (ou < >) · 1 À trier · 2 À faire · 3 En cours · 4 Fait
-[b]Écrire[/b]  a ajouter (dans À trier) · e modifier le texte · E ouvrir dans l'éditeur à la ligne
+[b]Écrire[/b]  a ajouter dans la colonne où l'on est (À trier, ou À faire / En cours / Fait dans la section de la carte choisie) · e modifier le texte · E ouvrir dans l'éditeur à la ligne
 [b]GitHub[/b]  o ouvrir l'issue · i créer l'issue de la carte · c fermer / rouvrir l'issue · g actualiser
 [b]Tags[/b]  @volet1, @v2… colorent la barre de gauche · les autres s'écrivent en gras, en couleur, avant le texte · leur sens : « - @tag: description » dans Règles (montré par t et Entrée)
 [b]Filtres[/b]  / chercher · t choisir le tag (par groupes : jalons, type, thèmes) · s section · f cacher « Fait » · w texte complet · Échap tout effacer
@@ -666,13 +666,39 @@ class KanbanApp(App):
         self.call_from_thread(self.rebuild)
 
     def action_add(self) -> None:
-        def done(text):
-            if text and text.strip():
-                self.board.add(text)
-                self.rebuild((text.strip(), self.board.inbox_section))
-                self.query_one("#list-inbox", OptionList).focus()
-        self.push_screen(Ask("Nouvelle idée (dans « À trier »)", placeholder="texte… (#12 pour une issue, @v1 pour un tag)",
-                             tags=list(self.board.tag_counts())), done)
+        """a: a new card in the column you're in — « À trier » (Pending), or
+        « À faire » / « En cours » / « Fait » in the section of the selected
+        card (asked when the column is empty and there are several)."""
+        col = self.focused_col()
+        if col == "inbox" or not self.board.work_sections:
+            col, sec = "inbox", None
+        else:
+            c = self.current()
+            ws = self.board.work_sections
+            sec = c.section if c and not is_inbox(c.section) else ws[0] if len(ws) == 1 else None
+
+        def write(text, section):
+            if not (text and text.strip() and (section or col == "inbox")):
+                return
+            text = text.strip()
+            if self.guard(self.board.add, text, section, col if col != "inbox" else "todo"):
+                card = next((c for c in reversed(self.board.cards) if c.raw.endswith(text) and c.col == col), None)
+                key = (card.text, card.section) if card else None
+                self.rebuild(key)
+                self.query_one(f"#list-{col}", OptionList).focus()
+                self.call_after_refresh(self.rebuild, key)
+
+        def asked(text):
+            if not (text and text.strip()):
+                return
+            if sec or col == "inbox":
+                write(text, sec)
+            else:
+                self.push_screen(Choose(f"Dans quelle section ? « {text.strip()[:60]} »", self.board.work_sections),
+                                 lambda s: write(text, s))
+        where = COL_NAMES[col] + (f" · {sec}" if sec else "")
+        self.push_screen(Ask(f"Nouvelle carte (dans « {where} »)", placeholder="texte… (#12 pour une issue, @v1 pour un tag)",
+                             tags=list(self.board.tag_counts())), asked)
 
     def action_edit(self) -> None:
         c = self.current()
