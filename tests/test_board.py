@@ -272,6 +272,12 @@ class DetailNavTest(unittest.TestCase):
                 self.assertIn("page de connexion", body())
                 await pilot.press("escape")
                 self.assertEqual(app.focused_col(), "todo")        # the board followed
+                await pilot.press("enter")
+                await pilot.pause()
+                self.assertIsInstance(app.screen, Detail)
+                await pilot.click(offset=(1, 1))                   # outside the box: closed
+                await pilot.pause()
+                self.assertNotIsInstance(app.screen, Detail)
         try:
             asyncio.run(run())
         finally:
