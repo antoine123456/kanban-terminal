@@ -127,6 +127,11 @@ class TagSuggester(Suggester):
 
 
 # ── Small dialogs ──
+class LineInput(Input):
+    """One line of text: ↑ goes to its start, ↓ to its end."""
+    BINDINGS = [Binding("up", "home", show=False), Binding("down", "end", show=False)]
+
+
 class Ask(ModalScreen[str | None]):
     """One line of text (add, edit, search); with tags, @ completes them."""
     BINDINGS = [Binding("escape", "cancel", "Annuler"), Binding("tab", "complete", show=False, priority=True)]
@@ -138,12 +143,24 @@ class Ask(ModalScreen[str | None]):
     def compose(self) -> ComposeResult:
         with Vertical(classes="dialog"):
             yield Label(self.title_, classes="dlg-title")
-            yield Input(value=self.value, placeholder=self.placeholder,
-                        suggester=TagSuggester(self.tags) if self.tags else None)
-            hint = "Entrée pour valider · Échap pour annuler"
+            yield LineInput(value=self.value, placeholder=self.placeholder,
+                            suggester=TagSuggester(self.tags) if self.tags else None)
+            yield Static(id="ask-full")   # the whole text, on several lines, when it doesn't fit
+            hint = "Entrée pour valider · Échap pour annuler · ↑↓ début / fin"
             if self.tags:
                 hint += " · @ puis Tab : tag (les plus utilisés d'abord : " + " ".join("@" + t for t in self.tags[:5]) + ")"
             yield Label(hint, classes="dlg-hint")
+
+    def on_mount(self) -> None:
+        self.call_after_refresh(self.show_full)
+
+    @on(Input.Changed)
+    def show_full(self) -> None:
+        inp = self.query_one(LineInput)
+        full = self.query_one("#ask-full", Static)
+        too_long = Text(inp.value).cell_len >= inp.content_size.width > 0
+        full.display = too_long
+        full.update(Text(inp.value, style=MUTED) if too_long else "")
 
     def action_complete(self) -> None:
         inp = self.query_one(Input)
@@ -274,7 +291,7 @@ class Detail(ModalScreen[None]):
 
 HELP = """[b]Se déplacer[/b]  ←→ colonne · ↑↓ carte · Entrée détail (les flèches y passent d'une carte à l'autre) · clic : sélectionner, re-clic : détail
 [b]Déplacer la carte[/b]  ⇧← ⇧→ (ou < >) · 1 À trier · 2 À faire · 3 En cours · 4 Fait
-[b]Écrire[/b]  a ajouter dans la colonne où l'on est (À trier, ou À faire / En cours / Fait dans la section de la carte choisie) · e modifier le texte · E ouvrir dans l'éditeur à la ligne
+[b]Écrire[/b]  a ajouter dans la colonne où l'on est (À trier, ou À faire / En cours / Fait dans la section de la carte choisie) · e modifier le texte (↑↓ début / fin ; long, il s'affiche en entier dessous) · E ouvrir dans l'éditeur à la ligne
 [b]GitHub[/b]  o ouvrir l'issue · i créer l'issue de la carte · c fermer / rouvrir l'issue · g actualiser
 [b]Tags[/b]  @volet1, @v2… colorent la barre de gauche · les autres s'écrivent en gras, en couleur, avant le texte · leur sens : « - @tag: description » dans Règles (montré par t et Entrée)
 [b]Filtres[/b]  / chercher · t choisir le tag (par groupes : jalons, type, thèmes) · s section · f cacher « Fait » · w texte complet · Échap tout effacer
@@ -319,6 +336,7 @@ class KanbanApp(App):
     .dialog OptionList { height: auto; max-height: 12; border: none; }
     .dlg-title { text-style: bold; padding: 0 0 1 0; }
     .dlg-hint { color: $muted; }
+    #ask-full { height: auto; padding: 0 1 1 1; }
     """
     BINDINGS = [
         Binding("left,h", "col(-1)", "←", show=False),

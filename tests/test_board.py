@@ -222,5 +222,36 @@ class DetailNavTest(unittest.TestCase):
             os.remove(path)
 
 
+class EditFieldTest(unittest.TestCase):
+    def test_up_down_and_the_whole_text(self):
+        from textual.widgets import Static
+        from kanban_terminal.app import Ask, KanbanApp, LineInput
+        fd, path = tempfile.mkstemp(suffix=".md")
+        os.write(fd, SAMPLE.encode()); os.close(fd)
+
+        async def run():
+            app = KanbanApp(path, repo=None)
+            app.gh.available = False
+            async with app.run_test(size=(80, 20)) as pilot:
+                await pilot.press("e")                             # « faire une page de connexion »
+                await pilot.pause()
+                self.assertIsInstance(app.screen, Ask)
+                inp = app.screen.query_one(LineInput)
+                await pilot.press("up")
+                self.assertEqual(inp.cursor_position, 0)
+                await pilot.press("down")
+                self.assertEqual(inp.cursor_position, len(inp.value))
+                full = app.screen.query_one("#ask-full", Static)
+                self.assertFalse(full.display)                     # short: no copy
+                await pilot.press(*(" et encore un long texte qui ne tient plus" * 2))
+                await pilot.pause()
+                self.assertTrue(full.display)                      # long: the whole text below
+                self.assertIn("connexion", str(full.render()))
+        try:
+            asyncio.run(run())
+        finally:
+            os.remove(path)
+
+
 if __name__ == "__main__":
     unittest.main()
