@@ -25,7 +25,7 @@ COLUMNS = [("inbox", "À trier"), ("todo", "À faire"), ("doing", "En cours"), (
 MARK_OF = {"todo": " ", "doing": "_", "done": "X"}
 COL_OF_MARK = {" ": "todo", "_": "doing", "x": "done", "X": "done"}
 INBOX_NAMES = {"pending", "inbox", "à trier", "a trier", "à classer", "todo inbox"}
-SKIP_NAMES = {"règles", "regles", "rules"}
+SKIP_NAMES = {"règles", "regles", "rules", "tags"}   # no cards: rules, the table of tags
 
 ITEM = re.compile(r"^- (?:\[(?P<mark>[^\]]{1,12})\]\s*)?(?P<body>.*)$")
 TAG = re.compile(r"(?<!\S)@([\w-]+)")

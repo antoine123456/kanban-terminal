@@ -95,6 +95,13 @@ class BoardTest(unittest.TestCase):
         self.b.add_issue(self.card("nouvelle"), 140, "v1")
         self.assertTrue(self.text().rstrip().endswith("- nouvelle idée (#140) @v1"))
 
+    def test_tags_table_is_no_section(self):
+        with open(self.path, "a", encoding="utf-8") as f:
+            f.write("\n## Tags\n\n| @v1 | version 1 |\n")
+        self.b.load()
+        self.assertNotIn("Tags", self.b.work_sections)   # not offered by « Dans quelle section ? »
+        self.assertIn("Correction", self.b.work_sections)
+
 
 class AppTest(unittest.TestCase):
     def test_ui(self):
