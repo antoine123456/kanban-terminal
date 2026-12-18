@@ -994,6 +994,25 @@ class KanbanApp(App):
         self.push_screen(Detail(t))
 
 
+def tolerant_input() -> None:
+    """Textual reads the keyboard as strict UTF-8: one byte that isn't (an
+    old-style mouse report past column 95, « ESC [ M » + raw bytes, sent when
+    the terminal or a program run meanwhile turned the SGR mouse mode off)
+    killed the input thread — UnicodeDecodeError, the board frozen. Such
+    bytes are now replaced and the event is dropped."""
+    import codecs
+    try:
+        from textual.drivers import linux_driver, linux_inline_driver
+    except ImportError:   # Windows: another driver
+        return
+
+    def factory(encoding: str):
+        cls = codecs.getincrementaldecoder(encoding)
+        return lambda errors="strict": cls("replace")
+    for m in (linux_driver, linux_inline_driver):
+        m.getincrementaldecoder = factory
+
+
 def find_file(start: str) -> str | None:
     for name in ("idee.md", "idées.md", "ideas.md", "TODO.md", "todo.md", "KANBAN.md", "kanban.md"):
         p = os.path.join(start, name)
@@ -1016,6 +1035,7 @@ def main(argv: list[str] | None = None) -> None:
         sys.exit("kanban : aucun fichier trouvé (idee.md, ideas.md, TODO.md…). Donne son chemin : kanban chemin/vers/idees.md ou kanban chemin/vers/dossier")
     auto = a.theme == "auto"
     mode = th.detect() if auto else a.theme
+    tolerant_input()
     KanbanApp(path, a.repo, mode, follow=auto).run()
 
 
