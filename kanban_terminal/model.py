@@ -12,6 +12,7 @@ Format (the one of idee.md, see README):
     - [_] half done (#12) @v1     #12 = GitHub issue, @v1 = tag (milestone)
       - a note                    indented lines = notes of the card above
     conjugaison:                  a group label for the next cards
+    - [ ] une idée *v1 @ui        *v1: goes to « ## v1 », group « ui: » (sort_milestones)
     ## Pending                    the inbox: every "- " line is a card
     - [ui] an idea to sort        an unknown mark is kept as a tag
 """
@@ -33,6 +34,12 @@ ITEM = re.compile(r"^- (?:\[(?P<mark>[^\]]{1,12})\]\s*)?(?P<body>.*)$")
 TAG = re.compile(r"(?<!\S)@([\w-]+)")
 TAG_INFO = re.compile(r"^- @([\w-]+)\s*(?::|—|=)\s*(.+)$")   # « - @idée: pas encore triée » in Rules
 ISSUE = re.compile(r"#(\d+)")
+STAR = re.compile(r"(?<![\S*])\*([A-Za-z][\w-]*)(?![\w*])")   # « *v1 »: the card's milestone (not **bold**, *italic*)
+MILESTONE_TAG = re.compile(r"(?:v|volet|phase)\d+$", re.I)
+PENDING_NUM = re.compile(r"^P\d+\s+")                        # « P3 » given by kanban-tidy
+# where a new milestone section goes: before these
+TAIL_SECTIONS = {"correction", "bugs", "réponses détaillées", "reponses detaillees", "réponses",
+                 "reponses", "detailed answers", "answers", "plan"} | INBOX_NAMES
 
 
 @dataclass
@@ -130,6 +137,7 @@ class Board:
         return min(hits, key=lambda i: abs(i - card.line))
 
     def _write(self, lines: list[str]) -> None:
+        lines = sort_milestones(lines)   # « *v1 »: to its section (see sort_milestones)
         tmp = self.path + ".kanban-tmp"
         with open(tmp, "w", encoding="utf-8") as f:
             f.write("\n".join(lines))
@@ -215,6 +223,95 @@ class Board:
             tags = (tags + f" @{tag}").strip()
         lines[i] = core + (" " + tags if tags else "")
         self._write(lines)
+
+
+def sort_milestones(lines: list[str]) -> list[str]:
+    """« *v1 » in a card (Pending or any section) sends it to the section of
+    that milestone, « ## v1 », made when missing (before Correction / Plan /
+    Pending), under the group of its first other tag (« ui: ») — made too —
+    or at the top of the section without one. The card keeps the milestone as
+    a tag (@v1: the bar's colour, the t filter, the issue's milestone), its
+    notes, its mark (a Pending item becomes « [ ] »)."""
+    lines = list(lines)
+    for _ in range(200):   # a card a turn: the « * » goes, so it ends
+        i = next((n for n, (l, sec) in enumerate(zip(lines, _sections(lines)))
+                  if l.startswith("- ") and STAR.search(l) and sec is not None
+                  and sec.strip().lower() not in SKIP_NAMES), None)
+        if i is None:
+            return lines
+        n = 1
+        while i + n < len(lines) and lines[i + n].startswith((" ", "\t")) and lines[i + n].strip():
+            n += 1
+        block = lines[i:i + n]
+        m = ITEM.match(block[0])
+        mark, body = m.group("mark"), m.group("body")
+        body = PENDING_NUM.sub("", body)
+        if mark and mark not in COL_OF_MARK:   # [ui] → @ui
+            body, mark = f"{body} @{mark}", None
+        ms = STAR.search(body).group(1)
+        body = re.sub(r"\s{2,}", " ", STAR.sub("", body)).strip()
+        if ms not in TAG.findall(body):
+            body += f" @{ms}"
+        group = next((t for t in TAG.findall(body) if t != ms and not MILESTONE_TAG.fullmatch(t)), None)
+        block[0] = compose_line(mark if mark in COL_OF_MARK else " ", body)
+        del lines[i:i + n]
+        _insert(lines, ms, group, block)
+    return lines
+
+
+def _sections(lines: list[str]) -> list[str | None]:
+    out, sec = [], None
+    for l in lines:
+        if l.startswith("## "):
+            sec = l[3:].strip()
+        out.append(sec)
+    return out
+
+
+def _insert(lines: list[str], ms: str, group: str | None, block: list[str]) -> None:
+    heads = [i for i, l in enumerate(lines) if l.startswith("## ")]
+    s = next((i for i in heads if (name := lines[i][3:].strip().lower()) == ms.lower()
+              or name.startswith(ms.lower() + " ")), None)
+    if s is None:   # a new section, before the tail ones (Correction, Plan, Pending…)
+        at = next((i for i in heads if lines[i][3:].strip().lower() in TAIL_SECTIONS), len(lines))
+        while at > 0 and not lines[at - 1].strip():
+            at -= 1
+        new = ["", f"## {ms}"] if at > 0 else [f"## {ms}"]
+        lines[at:at] = new
+        s = at + len(new) - 1
+        if s + 1 < len(lines) and lines[s + 1].strip():
+            lines.insert(s + 1, "")
+    e = next((i for i in range(s + 1, len(lines)) if lines[i].startswith("## ")), len(lines))
+    label = f"{group}:" if group else None
+
+    def run_end(k: int) -> int:
+        """After the last line of the run that starts at k (up to a blank line, a label, a section)."""
+        last = k
+        for j in range(k + 1, e):
+            l = lines[j]
+            if not l.strip() or (not l.startswith(("-", " ", "\t")) and l.rstrip().endswith(":")):
+                break
+            last = j
+        return last + 1
+
+    if label:
+        lab = next((j for j in range(s + 1, e) if lines[j].strip() == label), None)
+        if lab is not None:
+            at = run_end(lab)
+            lines[at:at] = block
+            return
+        last = max([j for j in range(s + 1, e) if lines[j].strip()], default=s)
+        nxt = lines[last + 1] if last + 1 < len(lines) else ""
+        lines[last + 1:last + 1] = ([""] if last > s else []) + [label] + block + ([""] if nxt.strip() else [])
+        return
+    # no group: at the end of the cards before the first label
+    first = s + 1
+    if first < e and lines[first].strip() and not (not lines[first].startswith(("-", " ", "\t")) and lines[first].rstrip().endswith(":")):
+        at = run_end(first)
+    else:
+        at = first
+    nxt = lines[at] if at < len(lines) else ""
+    lines[at:at] = block + ([""] if nxt.strip() else [])
 
 
 def compose_line(mark: str | None, text: str) -> str:

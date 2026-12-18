@@ -7,6 +7,8 @@ kanban-tidy — tidies the idea file each time it is saved, no AI involved.
     starting with « @ » or a number already given, after a blank line (or the
     heading). Anything else (a pasted log, an answer « → … ») stays part of
     the item above.
+  * Milestones: a card with « *v1 » goes to « ## v1 » (made when missing),
+    under the group of its first other tag (« ui: »), see model.sort_milestones.
   * Tags: a tag used in Pending but described nowhere gets a row in the
     « ## Tags » table, « à décrire », so it can be filled in.
   * Snippets: .vscode/markdown.code-snippets is written again (kanban-snippets).
@@ -27,7 +29,7 @@ import sys
 import time
 
 from . import snippets as sn
-from .model import TAG
+from .model import TAG, sort_milestones
 
 ITEM = re.compile(r"^(?:-\s+)?(?:P\d+\s+)?(?=\S)")          # « - P3 », « - », « P3 », nothing
 STARTS = re.compile(r"^(?:-\s|@[\w-]|P\d+\s)")                # what an item starts with
@@ -83,7 +85,7 @@ def tidy(path: str) -> bool:
     st = os.stat(path)
     text = open(path, encoding="utf-8").read()
     lines = text.split("\n")
-    new = "\n".join(add_missing_tags(number_pending(lines)))
+    new = "\n".join(add_missing_tags(number_pending(sort_milestones(lines))))
     changed = new != text
     if changed and os.stat(path).st_mtime == st.st_mtime:  # not saved again meanwhile
         with open(path, "w", encoding="utf-8") as f:

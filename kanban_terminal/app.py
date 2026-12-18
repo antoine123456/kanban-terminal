@@ -26,7 +26,7 @@ from . import gantt as gt
 from . import junit
 from . import theme as th
 from .gh import GitHub, milestone_tag, tag_milestone
-from .model import COLUMNS, Board, Card, is_inbox, recent_first
+from .model import COLUMNS, STAR, TAG, Board, Card, is_inbox, recent_first
 
 COL_NAMES = dict(COLUMNS)
 SECTION_COLORS = ["#4f8ff7", "#f25f5c", "#b48ead", "#56b6c2", "#e5c07b"]
@@ -134,19 +134,20 @@ def tag_group(tag: str) -> str:
 
 
 class TagSuggester(Suggester):
-    """After an @, the most used tag that starts with what's typed (Tab or →
-    takes it)."""
+    """After an @, the most used tag that starts with what's typed; after a *,
+    the milestone (*v1). Tab or → takes it."""
 
     def __init__(self, tags: list[str]):
         super().__init__(use_cache=False, case_sensitive=True)
         self.tags = tags  # most used first
 
     async def get_suggestion(self, value: str) -> str | None:
-        m = re.search(r"@([\w\-]*)$", value)
+        m = re.search(r"(?<!\S)([@*])([\w\-]*)$", value)
         if not m:
             return None
-        pre = m.group(1).lower()
-        t = next((t for t in self.tags if t.lower().startswith(pre) and t.lower() != pre), None)
+        pre = m.group(2).lower()
+        tags = self.tags if m.group(1) == "@" else [t for t in self.tags if MILESTONE.fullmatch(t.lower())]
+        t = next((t for t in tags if t.lower().startswith(pre) and t.lower() != pre), None)
         return value + t[len(pre):] if t else None
 
 
@@ -172,7 +173,7 @@ class Ask(ModalScreen[str | None]):
             yield Static(id="ask-full")   # the whole text, on several lines, when it doesn't fit
             hint = "Entrée pour valider · Échap pour annuler · ↑↓ début / fin"
             if self.tags:
-                hint += " · @ puis Tab : tag (les plus utilisés d'abord : " + " ".join("@" + t for t in self.tags[:5]) + ")"
+                hint += " · *v1 : le jalon (la carte va dans « ## v1 », groupe de son tag) · @ puis Tab : tag (les plus utilisés d'abord : " + " ".join("@" + t for t in self.tags[:5]) + ")"
             yield Label(hint, classes="dlg-hint")
 
     def on_mount(self) -> None:
@@ -321,6 +322,7 @@ HELP = """[b]Se déplacer[/b]  ←→ colonne · ↑↓ carte · Entrée détail
 [b]Déplacer la carte[/b]  ⇧← ⇧→ (ou ⌥← ⌥→, < >) · 1 À trier · 2 À faire · 3 En cours · 4 Fait · ⌥↑ ⌥↓ (ou ⇧↑ ⇧↓) monter / descendre (en haut = prioritaire)
 [b]Écrire[/b]  a ajouter dans la colonne où l'on est (À trier, ou À faire / En cours / Fait dans la section de la carte choisie) · e modifier le texte (↑↓ début / fin ; long, il s'affiche en entier dessous) · E ouvrir dans l'éditeur à la ligne
 [b]GitHub[/b]  o ouvrir l'issue · i créer l'issue de la carte · c fermer / rouvrir l'issue · g actualiser
+[b]Jalon[/b]  *v1 dans le texte d'une carte : elle va dans la section « ## v1 » (créée au besoin), sous le groupe de son premier tag (« ui: »), et garde @v1 — en l'écrivant ici (a, e) ou dans le fichier (kanban-tidy)
 [b]Tags[/b]  @volet1, @v2… colorent la barre de gauche · les autres s'écrivent en gras, en couleur, avant le texte · leur sens : « - @tag: description » dans Règles (montré par t et Entrée)
 [b]Filtres[/b]  / chercher · t choisir le tag (par groupes : jalons, type, thèmes) · s section · f cacher « Fait » · w texte complet · Échap tout effacer
 [b]Plein écran[/b]  double clic sur une colonne (ou z) : elle seule, sur toute la largeur · ←→ la colonne voisine · Échap (ou re-double clic) : les quatre
@@ -757,17 +759,18 @@ class KanbanApp(App):
                 return
             text = text.strip()
             if self.guard(self.board.add, text, section, col if col != "inbox" else "todo"):
-                card = next((c for c in reversed(self.board.cards) if c.raw.endswith(text) and c.col == col), None)
+                want = TAG.sub("", STAR.sub("", text)).split()   # *v1 may have sent it elsewhere
+                card = next((c for c in reversed(self.board.cards) if c.text.split() == want), None)
                 key = (card.text, card.section) if card else None
                 self.rebuild(key)
-                self.query_one(f"#list-{col}", OptionList).focus()
+                self.query_one(f"#list-{card.col if card else col}", OptionList).focus()
                 self.call_after_refresh(self.rebuild, key)
 
         def asked(text):
             if not (text and text.strip()):
                 return
-            if sec or col == "inbox":
-                write(text, sec)
+            if sec or col == "inbox" or STAR.search(text):   # *v1: its own section
+                write(text, sec or (None if col == "inbox" else self.board.work_sections[0]))
             else:
                 self.push_screen(Choose(f"Dans quelle section ? « {text.strip()[:60]} »", self.board.work_sections),
                                  lambda s: write(text, s))

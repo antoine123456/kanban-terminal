@@ -36,6 +36,7 @@ enregistrement (numérotation du Pending, tags manquants). Donc :
 ## Idées                        une section = une catégorie
 - [ ] à faire                   [ ] à faire · [_] en cours · [X] fait
 - [X] fait (#12) @v1 @bug       (#12) = l'issue GitHub · @tag = filtre / couleur
+- [ ] une idée *v1 @ui          *v1 = son jalon : kanban la range dans « ## v1 », groupe « ui: »
   - une note                    les lignes indentées sont les notes de la carte
 ## Correction                   les bugs corrigés
 ## Réponses détaillées          les réponses aux questions (### une question), pas de cartes

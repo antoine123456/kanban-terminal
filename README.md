@@ -103,9 +103,12 @@ conjugaison:                      une ligne finie par « : » = groupe des carte
 ## Pending                        la boîte de réception (Pending, Inbox, À trier) : chaque « - » est une carte
 - [ui] une idée à classer         une marque inconnue devient un tag ([ui] → @ui une fois rangée)
 - une autre
+- la couleur qui aide *v1 @ui     *v1 = le jalon : la carte part dans « ## v1 », groupe « ui: »
 ```
 
-Une section « Règles » (ou « Rules ») n'a pas de cartes. Elle peut décrire les tags, une ligne par tag :
+**Ranger par jalon : `*v1`.** Une carte qui contient `*v1` (en l'écrivant avec **a** / **e**, ou dans le fichier) part dans la section « ## v1 », créée au besoin (avant Correction, Plan, Pending), sous le groupe de son premier autre tag (« ui: », créé aussi) — en haut de la section si elle n'en a pas. Elle garde `@v1` (couleur, filtre **t**, milestone de l'issue), ses notes et sa coche ; une carte du Pending devient « [ ] ». Le tableau range à chacune de ses écritures, `kanban-tidy --watch` à chaque enregistrement. `#` reste l'issue (#12). Dans le champ, `*v` puis Tab complète le jalon.
+
+Une section « Règles » (ou « Rules ») n'a pas de cartes, ni « Tags », ni « Réponses détaillées ». Elle peut décrire les tags, une ligne par tag :
 
 ```markdown
 ## Règles
@@ -135,6 +138,7 @@ Les suggestions apparaissent en tapant si `"[markdown]": { "editor.quickSuggesti
 **Ranger le fichier à chaque enregistrement** : `kanban-tidy` range le fichier d'idées, sans IA :
 
 - **Pending numéroté** : chaque point devient une carte du tableau (`- `) et reçoit un numéro dans l'ordre du fichier, `- P1 @tag …`, `- P2 …` (P plutôt que #, qui désigne une issue). Un point commence par `- `, ou par `@…` après une ligne vide ; le reste (un log collé, une réponse `→ …`) reste dans le point du dessus.
+- **Jalons** : une carte avec `*v1` part dans « ## v1 », sous le groupe de son tag (voir « Ranger par jalon »).
 - **Tags manquants** : un tag utilisé dans le Pending mais décrit nulle part reçoit une ligne `| @tag | à décrire |` dans le tableau « ## Tags ».
 - **Snippets** : `.vscode/markdown.code-snippets` est réécrit (comme `kanban-snippets`).
 
