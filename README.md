@@ -38,7 +38,7 @@ Dans VS Code, ouvre un terminal dans le panneau du bas (⌃`), lance `kanban`, p
 
 | | |
 |---|---|
-| ← → ↑ ↓ (ou h j k l), clic | se déplacer ; **Entrée** : détail de la carte (notes, issues), où les flèches passent toujours d'une carte à l'autre ; un clic à côté le ferme |
+| ← → ↑ ↓ (ou h j k l), clic | se déplacer, un clic sélectionne ; **Entrée** (seulement) : détail de la carte (notes, issues). Dedans, les flèches passent d'une carte à l'autre, les touches du tableau marchent (**e**, **⇧←→**, **1-4**, **o**, **x**…) et le détail suit la carte ; un clic sur une autre carte montre la sienne, ailleurs le ferme |
 | **⇧← ⇧→** (ou **⌥← ⌥→**, `<` `>`), **1 2 3 4** | déplacer la carte : À trier / À faire / En cours / Fait |
 | **⌥↑ ⌥↓** (ou **⇧↑ ⇧↓**) | monter / descendre la carte dans sa liste (et dans le fichier, dans sa section) : en haut, la plus prioritaire |
 | **a** | ajouter une carte dans la colonne où l'on est : « À trier », ou « À faire » / « En cours » / « Fait » dans la section de la carte choisie (la première si la colonne est vide) |

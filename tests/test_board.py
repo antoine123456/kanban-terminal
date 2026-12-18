@@ -207,8 +207,9 @@ class AppTest(unittest.TestCase):
 
 
 class ClickTest(unittest.TestCase):
-    def test_click_selects_then_opens(self):
-        from kanban_terminal.app import Detail, KanbanApp
+    def test_click_selects_enter_opens_keys_work_inside(self):
+        from textual.widgets import Static
+        from kanban_terminal.app import Ask, Detail, KanbanApp
         fd, path = tempfile.mkstemp(suffix=".md")
         os.write(fd, SAMPLE.encode()); os.close(fd)
 
@@ -222,18 +223,29 @@ class ClickTest(unittest.TestCase):
                 await pilot.pause()
                 self.assertEqual(app.focused_col(), "inbox")
                 self.assertEqual(lst.highlighted, 1)
+                await asyncio.sleep(0.4)
+                await pilot.click("#list-inbox", offset=(3, 1))     # again: still only selected
+                await asyncio.sleep(0.4)
+                await pilot.pause()
                 self.assertNotIsInstance(app.screen, Detail)
-                await asyncio.sleep(0.2)
-                await pilot.click("#list-inbox", offset=(3, 1))     # same card again → detail
-                await asyncio.sleep(0.4)                             # (a moment later: not a double click)
+                await pilot.press("enter")                          # Entrée: the detail
                 await pilot.pause()
                 self.assertIsInstance(app.screen, Detail)
-                await pilot.press("escape")
-                await asyncio.sleep(0.2)
-                await pilot.click("#list-inbox", offset=(3, 0))     # another card → just selected
+                body = lambda: str(app.screen.query_one("#detail-body", Static).render())
+                self.assertIn("pourquoi des points", body())
+                await pilot.click(offset=(3, 3))                    # on the 1st card, outside the box: its detail
                 await pilot.pause()
+                self.assertIsInstance(app.screen, Detail)
+                self.assertIn("si la carte", body())
                 self.assertEqual(lst.highlighted, 0)
-                self.assertNotIsInstance(app.screen, Detail)
+                await pilot.press("e")                              # e works inside the detail
+                await pilot.pause()
+                self.assertIsInstance(app.screen, Ask)
+                await pilot.press("end", *" (bis)", "enter")
+                await pilot.pause()
+                self.assertIsInstance(app.screen, Detail)           # back to the detail, up to date
+                self.assertIn("(bis)", body())
+                self.assertIn("(bis)", read(path))
         try:
             asyncio.run(run())
         finally:

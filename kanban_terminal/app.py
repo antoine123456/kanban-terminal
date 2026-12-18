@@ -36,22 +36,16 @@ LATER = "plus-tard"  # the tag that puts a card aside
 
 
 class CardList(OptionList):
-    """A column. A click selects the card; a click on the card already
-    selected (in the focused column) opens its detail — a moment later, so
-    that a double click (the column full screen) doesn't open it."""
+    """A column. A click selects the card (Entrée opens its detail); a double
+    click shows the column full screen (KanbanApp.on_click)."""
 
-    _focused_at = 0.0
-    _armed: int | None = None
-    _pending = None   # the detail about to open
-    DOUBLE = 0.3      # s
-
-    def _on_focus(self, event: events.Focus) -> None:
-        self._focused_at = time.monotonic()
-
-    def _on_mouse_down(self, event: events.MouseDown) -> None:
-        # Focus comes with this very press when the column wasn't focused.
-        was_focused = time.monotonic() - self._focused_at > 0.15
-        self._armed = self.highlighted if was_focused else None
+    async def _on_click(self, event: events.Click) -> None:
+        event.prevent_default()
+        if event.chain >= 2:   # a double click: the app zooms
+            return
+        i = event.style.meta.get("option")
+        if i is not None:
+            self.highlighted = i
 
     def render_line(self, y: int):
         # Textual never draws the mouse-over on the highlighted card, and a
@@ -66,23 +60,6 @@ class CardList(OptionList):
                 self.set_reactive(CardList.highlighted, h)
         return super().render_line(y)
 
-    async def _on_click(self, event: events.Click) -> None:
-        event.prevent_default()
-        if event.chain >= 2:   # a double click: the app zooms, no detail
-            if self._pending:
-                self._pending.stop()
-                self._pending = None
-            self._armed = None
-            return
-        i = event.style.meta.get("option")
-        if i is None:
-            return
-        if i == self._armed:
-            self._pending = self.set_timer(self.DOUBLE, self._open)
-        else:
-            self.highlighted = i
-        self._armed = None
-
     # ⌥↑ sent as « Échap » then ↑ (iTerm2 « Esc+ », Terminal.app « Option as
     # Meta »): the app holds Échap a moment, the arrow turns it into ⌥↑.
     def action_cursor_up(self) -> None:
@@ -92,11 +69,6 @@ class CardList(OptionList):
     def action_cursor_down(self) -> None:
         if not self.app.alt_arrow(1):
             super().action_cursor_down()
-
-    def _open(self) -> None:
-        self._pending = None
-        if self.screen is self.app.screen:
-            self.action_select()
 
 
 # ── Tags: groups and completion ──
@@ -303,7 +275,13 @@ class Detail(ModalScreen[None]):
     def compose(self) -> ComposeResult:
         with Vertical(classes="dialog wide"):
             yield Static(self.body, id="detail-body")
-            yield Label("↑↓←→ carte suivante · Échap pour fermer" if self.nav else "Échap pour fermer", classes="dlg-hint")
+            yield Label("↑↓←→ carte suivante · les touches du tableau marchent (e, ⇧←→, 1-4…) · clic sur une autre carte : la sienne · Échap pour fermer"
+                        if self.nav else "Échap pour fermer", classes="dlg-hint")
+
+    def refresh_body(self) -> None:
+        """The card changed underneath (e, a move…): its detail again."""
+        if self.nav and (body := self.app.detail_text()) is not None:
+            self.query_one("#detail-body", Static).update(body)
 
     def action_nav(self, dx: int, dy: int) -> None:
         body = self.nav(dx, dy) if self.nav else None
@@ -311,14 +289,19 @@ class Detail(ModalScreen[None]):
             self.query_one("#detail-body", Static).update(body)
 
     def on_click(self, e: events.Click) -> None:
-        if e.widget is self:   # outside the box: closed
+        """Outside the box: on another card, its detail; anywhere else, closed."""
+        if e.widget is not self:
+            return
+        if self.nav and (body := self.app.detail_at(e.screen_x, e.screen_y)) is not None:
+            self.query_one("#detail-body", Static).update(body)
+        else:
             self.dismiss(None)
 
     def action_close(self) -> None:
         self.dismiss(None)
 
 
-HELP = """[b]Se déplacer[/b]  ←→ colonne · ↑↓ carte · Entrée détail (les flèches y passent d'une carte à l'autre, un clic à côté le ferme) · clic : sélectionner, re-clic : détail
+HELP = """[b]Se déplacer[/b]  ←→ colonne · ↑↓ carte · clic : sélectionner · Entrée : détail (les flèches et les touches du tableau y marchent, un clic sur une autre carte montre la sienne, ailleurs le ferme)
 [b]Déplacer la carte[/b]  ⇧← ⇧→ (ou ⌥← ⌥→, < >) — hors de « À trier » : la section de son jalon (@v1 → ## v1), un @bug dans Correction, sinon la première — · 1 À trier · 2 À faire · 3 En cours · 4 Fait · ⌥↑ ⌥↓ (ou ⇧↑ ⇧↓) monter / descendre (en haut = prioritaire)
 [b]Écrire[/b]  a ajouter dans la colonne où l'on est (À trier, ou À faire / En cours / Fait dans la section de la carte choisie, sinon la première) · e modifier le texte (↑↓ début / fin ; long, il s'affiche en entier dessous) · E ouvrir dans l'éditeur à la ligne
 [b]GitHub[/b]  o ouvrir l'issue · i créer l'issue de la carte · c fermer / rouvrir l'issue · g actualiser
@@ -565,6 +548,9 @@ class KanbanApp(App):
         self.update_bar()
         self.update_detail()
         self.draw_gantt()
+        for scr in self.screen_stack:   # an open detail follows its card (e, a move… from inside it)
+            if isinstance(scr, Detail):
+                scr.refresh_body()
 
     def update_bar(self) -> None:
         parts = [os.path.basename(self.board.path)]
@@ -1158,6 +1144,21 @@ class KanbanApp(App):
         if t is not None:
             self.push_screen(Detail(t, nav=self.detail_nav))
 
+    def detail_at(self, x: int, y: int) -> Text | None:
+        """A click on the board under an open detail: the card there, selected, and its detail."""
+        base = self.screen_stack[0]
+        try:
+            w, _ = base.get_widget_at(x, y)
+            i = base.get_style_at(x, y).meta.get("option")
+        except Exception:
+            return None
+        if not isinstance(w, CardList) or i is None:
+            return None
+        base.set_focus(w)
+        w.highlighted = i
+        self.update_detail()
+        return self.detail_text()
+
     def detail_nav(self, dx: int, dy: int) -> Text | None:
         """The arrows in an open detail: the card above / below, the next column."""
         if dx:
@@ -1193,6 +1194,18 @@ class KanbanApp(App):
             t.append(f"{i.get('title', '')}  ", style="")
             t.append(f"{st or '?'} · {self.gh.milestone(n) or 'sans milestone'}", style=MUTED)
         return t
+
+
+# The board's keys inside an open detail (a modal screen doesn't pass them on):
+# e, a, ⇧←→, 1-4, o i c, x… act on the card shown; the detail's own stay its.
+_OWN = {"escape", "enter", "q", "up", "down", "left", "right", "h", "j", "k", "l"}
+_BOARD_ACTIONS = {"move", "move_to", "add", "edit", "editor", "open_issue", "create_issue", "close_issue",
+                  "reorder", "claude", "refresh_gh", "toggle_mode", "cycle_tag", "toggle_wrap"}
+Detail.BINDINGS = Detail.BINDINGS + [
+    Binding(",".join(k for k in b.key.split(",") if k not in _OWN), "app." + b.action, show=False)
+    for b in KanbanApp.BINDINGS
+    if b.action.split("(")[0] in _BOARD_ACTIONS and any(k not in _OWN for k in b.key.split(","))]
+Detail._merged_bindings = Detail._merge_bindings()   # Textual merges them when the class is made
 
 
 def tolerant_input() -> None:
