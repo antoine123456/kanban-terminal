@@ -15,6 +15,12 @@ Format (the one of idee.md, see README):
     - [ ] une idée *v1 @ui        *v1: goes to « ## v1 », group « ui: » (sort_milestones)
     ## Pending                    the inbox: every "- " line is a card
     - [ui] an idea to sort        an unknown mark is kept as a tag
+
+Free columns (note taking): « - columns: Lire, Écrire, Archivé » in Rules
+replaces the four columns. A card's column is then its mark, « - [Lire] … »
+(case ignored); « [X] » goes to the last one, any other line to the first.
+Sections stay categories (the bar's colour), Pending is a section like the
+others, and a « - » line is always a card (not a note of the one above).
 """
 from __future__ import annotations
 
@@ -31,7 +37,10 @@ SKIP_NAMES = {"règles", "regles", "rules", "tags", "réponses détaillées", "r
               "réponses", "reponses", "detailed answers", "answers"}
 
 ITEM = re.compile(r"^- (?:\[(?P<mark>[^\]]{1,12})\]\s*)?(?P<body>.*)$")
+ITEM_FREE = re.compile(r"^- (?:\[(?P<mark>[^\]]{1,40})\]\s*)?(?P<body>.*)$")   # « - [À lire plus tard] … »
+COLUMNS_RULE = re.compile(r"^- (?:columns|colonnes)\s*:\s*(.+)$", re.I)
 TAG = re.compile(r"(?<!\S)@([\w-]+)")
+TABLE_ROW = re.compile(r"^\|\s*[@*]([\w-]+)\s*\|(.*)\|\s*$")   # « | @ui | l'interface | magenta | »
 TAG_INFO = re.compile(r"^- @([\w-]+)\s*(?::|—|=)\s*(.+)$")   # « - @idée: pas encore triée » in Rules
 ISSUE = re.compile(r"#(\d+)")
 STAR = re.compile(r"(?<![\S*])\*([A-Za-z][\w-]*)(?![\w*])")   # « *v1 »: the card's milestone (not **bold**, *italic*)
@@ -54,6 +63,7 @@ class Card:
     tags: list[str] = field(default_factory=list)
     notes: list[str] = field(default_factory=list)
     note_lines: int = 0           # indented lines that belong to the card
+    mark_is_col: bool = False     # free columns: the mark names the column, it isn't a tag
 
     @property
     def issues(self) -> list[str]:
@@ -61,7 +71,7 @@ class Card:
 
     @property
     def custom_mark(self) -> str | None:
-        return self.mark if self.mark and self.mark not in COL_OF_MARK else None
+        return self.mark if self.mark and self.mark not in COL_OF_MARK and not self.mark_is_col else None
 
 
 def recent_first(cards: list[Card]) -> list[Card]:
@@ -81,12 +91,35 @@ def is_inbox(section: str | None) -> bool:
     return bool(section) and section.strip().lower() in INBOX_NAMES
 
 
+def columns_rule(lines: list[str]) -> list[str] | None:
+    """« - columns: Lire, Écrire, Archivé » (or « colonnes: ») in the Rules:
+    the free columns, in order; None for the four usual ones."""
+    section = None
+    for line in lines:
+        if line.startswith("## "):
+            section = line[3:].strip().lower()
+        elif section in ("règles", "regles", "rules") and (m := COLUMNS_RULE.match(line.strip())):
+            names = [n.strip() for n in m.group(1).split(",") if n.strip()]
+            return list(dict.fromkeys(names)) or None
+    return None
+
+
+def free_column(mark: str | None, names: list[str]) -> int | None:
+    """The free column a mark names (case ignored); None when it names none."""
+    if not mark:
+        return None
+    low = [n.lower() for n in names]
+    return low.index(mark.strip().lower()) if mark.strip().lower() in low else None
+
+
 class Board:
     def __init__(self, path: str):
         self.path = os.path.abspath(path)
         self.cards: list[Card] = []
         self.sections: list[str] = []
         self.tag_info: dict[str, str] = {}
+        self.tag_colors: dict[str, str] = {}
+        self.free: list[str] | None = None   # the free columns' names (« - columns: »), None: the four
         self.mtime = 0.0
         self.load()
 
@@ -98,8 +131,11 @@ class Board:
     def load(self) -> None:
         self.mtime = os.path.getmtime(self.path)
         lines = self.read_lines()
-        self.cards, self.sections = parse(lines)
-        self.tag_info = tag_descriptions(lines)
+        self.free = columns_rule(lines)
+        self.cards, self.sections = parse(lines, self.free)
+        table = tags_table(lines)
+        self.tag_info = {**tag_descriptions(lines), **{t: d for t, (d, _) in table.items() if d}}
+        self.tag_colors = {t: c for t, (_, c) in table.items() if c}
 
     def changed_on_disk(self) -> bool:
         try:
@@ -108,12 +144,27 @@ class Board:
             return False
 
     @property
+    def columns(self) -> list[tuple[str, str]]:
+        """(key, name) of each column: the four, or the free ones (c0, c1…)."""
+        return [(f"c{i}", n) for i, n in enumerate(self.free)] if self.free else list(COLUMNS)
+
+    @property
+    def first_key(self) -> str:
+        """The column to start in (À faire, or the first free one)."""
+        return "c0" if self.free else "todo"
+
+    @property
+    def done_key(self) -> str:
+        """The column f hides (Fait, or the last free one)."""
+        return f"c{len(self.free) - 1}" if self.free else "done"
+
+    @property
     def work_sections(self) -> list[str]:
-        return [s for s in self.sections if not is_inbox(s) and s.strip().lower() not in SKIP_NAMES]
+        return [s for s in self.sections if (self.free or not is_inbox(s)) and s.strip().lower() not in SKIP_NAMES]
 
     @property
     def inbox_section(self) -> str | None:
-        return next((s for s in self.sections if is_inbox(s)), None)
+        return None if self.free else next((s for s in self.sections if is_inbox(s)), None)
 
     def tags(self) -> list[str]:
         return sorted({t for c in self.cards for t in c.tags})
@@ -175,6 +226,10 @@ class Board:
         group, like *v1), else home_section."""
         lines = self.read_lines()
         i = self._locate(lines, card)
+        if self.free:
+            lines[i] = free_line(lines[i], self.free[int(col[1:])], self.free)
+            self._write(lines)
+            return
         body = lines[i][2:]
         m = ITEM.match(lines[i])
         mark, rest = (m.group("mark"), m.group("body")) if m else (None, body)
@@ -224,6 +279,16 @@ class Board:
         """A new card at the end of ``section`` (the inbox by default), in
         column ``col`` (todo · doing · done) outside the inbox."""
         lines = self.read_lines()
+        if self.free:
+            target = section or next(iter(self.work_sections), None)
+            line = compose_line(self.free[int(col[1:])] if col.startswith("c") else self.free[0], text.strip())
+            at = section_end(lines, target) if target else None
+            if at is None:
+                lines += ["", "## Notes", "", line]
+            else:
+                lines.insert(at, line)
+            self._write(lines)
+            return
         target = section or self.inbox_section
         line = f"- {text.strip()}" if is_inbox(target) else compose_line(MARK_OF[col], text.strip())
         at = section_end(lines, target) if target else None
@@ -254,6 +319,7 @@ def sort_milestones(lines: list[str]) -> list[str]:
     a tag (@v1: the bar's colour, the t filter, the issue's milestone), its
     notes, its mark (a Pending item becomes « [ ] »)."""
     lines = list(lines)
+    free = columns_rule(lines)
     for _ in range(200):   # a card a turn: the « * » goes, so it ends
         i = next((n for n, (l, sec) in enumerate(zip(lines, _sections(lines)))
                   if l.startswith("- ") and STAR.search(l) and sec is not None
@@ -264,17 +330,18 @@ def sort_milestones(lines: list[str]) -> list[str]:
         while i + n < len(lines) and lines[i + n].startswith((" ", "\t")) and lines[i + n].strip():
             n += 1
         block = lines[i:i + n]
-        m = ITEM.match(block[0])
+        m = (ITEM_FREE if free else ITEM).match(block[0])
         mark, body = m.group("mark"), m.group("body")
         body = PENDING_NUM.sub("", body)
-        if mark and mark not in COL_OF_MARK:   # [ui] → @ui
+        keep = free and free_column(mark, free) is not None   # [Lire]: a free column, kept
+        if mark and mark not in COL_OF_MARK and not keep:   # [ui] → @ui
             body, mark = f"{body} @{mark}", None
         ms = STAR.search(body).group(1)
         body = re.sub(r"\s{2,}", " ", STAR.sub("", body)).strip()
         if ms not in TAG.findall(body):
             body += f" @{ms}"
         group = next((t for t in TAG.findall(body) if t != ms and not MILESTONE_TAG.fullmatch(t)), None)
-        block[0] = compose_line(mark if mark in COL_OF_MARK else " ", body)
+        block[0] = compose_line(mark if mark in COL_OF_MARK or keep else (free[0] if free else " "), body)
         del lines[i:i + n]
         _insert(lines, ms, group, block)
     return lines
@@ -335,6 +402,17 @@ def _insert(lines: list[str], ms: str, group: str | None, block: list[str]) -> N
     lines[at:at] = block + ([""] if nxt.strip() else [])
 
 
+def free_line(line: str, name: str, names: list[str]) -> str:
+    """The card's line in the free column ``name``: its mark becomes « [name] »;
+    a mark that names no column ([ui]) is kept as a tag, [ ] / [_] / [X] go."""
+    m = ITEM_FREE.match(line)
+    mark, rest = m.group("mark"), m.group("body")
+    rest = PENDING_NUM.sub("", rest)
+    if mark and mark not in COL_OF_MARK and free_column(mark, names) is None and f"@{mark}" not in rest:
+        rest = f"{rest} @{mark}"
+    return compose_line(name, rest)
+
+
 def compose_line(mark: str | None, text: str) -> str:
     return f"- [{mark}] {text}" if mark is not None else f"- {text}"
 
@@ -363,8 +441,24 @@ def tag_descriptions(lines: list[str]) -> dict[str, str]:
     return info
 
 
-def parse(lines: list[str]) -> tuple[list[Card], list[str]]:
+def tags_table(lines: list[str]) -> dict[str, tuple[str, str | None]]:
+    """The « ## Tags » table: {tag: (description, colour or None)}. The colour
+    is an optional third cell, a name or #hex: « | @ui | l'interface | magenta | ».
+    « | *v1 | … | » is read as @v1 (a milestone, written *v1 in a card)."""
+    out, inside = {}, False
+    for line in lines:
+        if line.startswith("## "):
+            inside = line[3:].strip().lower() == "tags"
+        elif inside and (m := TABLE_ROW.match(line.strip())):
+            cells = [c.strip() for c in m.group(2).split("|")]
+            out[m.group(1)] = (cells[0], cells[1] if len(cells) > 1 and cells[1] else None)
+    return out
+
+
+def parse(lines: list[str], free: list[str] | None = None) -> tuple[list[Card], list[str]]:
+    """The cards and sections; ``free``: the free columns' names (see columns_rule)."""
     cards: list[Card] = []
+    item = ITEM_FREE if free else ITEM
     sections: list[str] = []
     section = group = None
     card = last = None
@@ -379,19 +473,22 @@ def parse(lines: list[str]) -> tuple[list[Card], list[str]]:
         if not line.strip():
             card = group = None
             continue
-        m = ITEM.match(line)
-        if m and m.group("mark") is None and not is_inbox(section) and last:
+        m = item.match(line)
+        if m and m.group("mark") is None and not is_inbox(section) and last and not free:
             last.notes.append(m.group("body"))       # « - Estoy aprendiendo »: brainstorm under an idea
             continue
         if m:
             mark, body = m.group("mark"), m.group("body")
-            if is_inbox(section):
+            k = free_column(mark, free) if free else None
+            if free:
+                col = f"c{k if k is not None else len(free) - 1 if mark in ('x', 'X') else 0}"
+            elif is_inbox(section):
                 col = "inbox"
             else:
                 col = COL_OF_MARK.get(mark or "", "todo" if mark is None else "inbox")
             tags = TAG.findall(body)
             card = Card(line=n, raw=line, section=section, col=col, mark=mark, group=group,
-                        text=TAG.sub("", body).strip(), tags=tags)
+                        text=TAG.sub("", body).strip(), tags=tags, mark_is_col=k is not None)
             cards.append(card)
             last = card
         elif line.startswith((" ", "\t")) and card:

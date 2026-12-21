@@ -26,9 +26,8 @@ from . import gantt as gt
 from . import junit
 from . import theme as th
 from .gh import GitHub, milestone_tag, tag_milestone
-from .model import COLUMNS, STAR, TAG, Board, Card, is_inbox, recent_first
+from .model import STAR, TAG, Board, Card, is_inbox, recent_first
 
-COL_NAMES = dict(COLUMNS)
 SECTION_COLORS = ["#4f8ff7", "#f25f5c", "#b48ead", "#56b6c2", "#e5c07b"]
 INBOX_COLOR = "#d7a700"
 MUTED = "bright_black"  # the terminal's grey: "dim" turns into black boxes in VS Code's terminal
@@ -83,11 +82,39 @@ TYPE_COLORS = {"bug": "red", "feature": "green", "idée": INBOX_COLOR, "idee": I
                "question": INBOX_COLOR, "ui": "magenta", "doc": "cyan", "perf": "#d19a66"}
 THEME_COLORS = ["#4f8ff7", "#c678dd", "#56b6c2", "#2e9e6a", "#d19a66", "#e06c75", "#b48ead", "#d7a700"]
 MILESTONE = re.compile(r"(?:v|volet|phase)(\d+)$", re.I)
+# a colour named in the « ## Tags » table (third cell), in French too
+FR_COLORS = {"rouge": "red", "vert": "green", "verte": "green", "bleu": "blue", "bleue": "blue",
+             "jaune": "yellow", "orange": "#e5843a", "violet": "#a06cd5", "violette": "#a06cd5",
+             "rose": "#e86aa6", "gris": "#888888", "grise": "#888888", "blanc": "white",
+             "blanche": "white", "noir": "black", "noire": "black", "marron": "#a0522d",
+             "brun": "#a0522d", "turquoise": "#40c4b4", "cyan": "cyan", "magenta": "magenta"}
+FILE_COLORS: dict[str, str] = {}   # {tag: colour} of the file shown (KanbanApp.rebuild)
+
+
+def color_name(name: str) -> str | None:
+    """« magenta », « vert », « #2e9e6a », « bright_red » → a colour Rich
+    knows; None for anything else (the tag keeps its own colour)."""
+    from rich.color import Color, ColorParseError
+    n = name.strip().lower().replace(" ", "_").replace("-", "_")
+    n = FR_COLORS.get(n, n)
+    try:
+        Color.parse(n)
+    except ColorParseError:
+        return None
+    return n
+
+
+def file_colors(colors: dict[str, str]) -> dict[str, str]:
+    """{tag: colour} from the Tags table, the names checked, by tag in lower case."""
+    return {t.lower(): c for t, name in colors.items() if (c := color_name(name))}
 
 
 def tag_color(tag: str) -> str:
-    """Always the same colour for a tag (between runs too)."""
+    """Always the same colour for a tag (between runs too); the one named in
+    the « ## Tags » table first."""
     t = tag.lower()
+    if t in FILE_COLORS:
+        return FILE_COLORS[t]
     if m := MILESTONE.fullmatch(t):
         return PHASE_COLORS[(int(m.group(1)) - 1) % len(PHASE_COLORS)]
     if t == LATER:
@@ -302,11 +329,12 @@ class Detail(ModalScreen[None]):
 
 
 HELP = """[b]Se déplacer[/b]  ←→ colonne · ↑↓ carte · clic : sélectionner · Entrée : détail (les flèches et les touches du tableau y marchent, un clic sur une autre carte montre la sienne, ailleurs le ferme)
-[b]Déplacer la carte[/b]  ⇧← ⇧→ (ou ⌥← ⌥→, < >) — hors de « À trier » : la section de son jalon (@v1 → ## v1), un @bug dans Correction, sinon la première — · 1 À trier · 2 À faire · 3 En cours · 4 Fait · ⌥↑ ⌥↓ (ou ⇧↑ ⇧↓) monter / descendre (en haut = prioritaire)
+[b]Déplacer la carte[/b]  ⇧← ⇧→ (ou ⌥← ⌥→, < >) — hors de « À trier » : la section de son jalon (@v1 → ## v1), un @bug dans Correction, sinon la première — · 1 À trier · 2 À faire · 3 En cours · 4 Fait (colonnes libres : 1-9) · ⌥↑ ⌥↓ (ou ⇧↑ ⇧↓) monter / descendre (en haut = prioritaire)
 [b]Écrire[/b]  a ajouter dans la colonne où l'on est (À trier, ou À faire / En cours / Fait dans la section de la carte choisie, sinon la première) · e modifier le texte (↑↓ début / fin ; long, il s'affiche en entier dessous) · E ouvrir dans l'éditeur à la ligne
 [b]GitHub[/b]  o ouvrir l'issue · i créer l'issue de la carte · c fermer / rouvrir l'issue · g actualiser
 [b]Jalon[/b]  *v1 dans le texte d'une carte : elle va dans la section « ## v1 » (créée au besoin), sous le groupe de son premier tag (« ui: »), et garde @v1 — en l'écrivant ici (a, e) ou dans le fichier (kanban-tidy)
-[b]Tags[/b]  @volet1, @v2… colorent la barre de gauche · les autres s'écrivent en gras, en couleur, avant le texte · leur sens : « - @tag: description » dans Règles (montré par t et Entrée)
+[b]Tags[/b]  @volet1, @v2… colorent la barre de gauche · les autres s'écrivent en gras, en couleur, avant le texte · leur sens : « - @tag: description » dans Règles, ou le tableau « ## Tags » (montré par t et Entrée) · leur couleur : 3e case du tableau, « | @ui | l'interface | magenta | » (un nom, en français aussi, ou #hex) — un jalon @v1 colore aussi sa section « ## v1 »
+[b]Colonnes libres[/b]  « - columns: Lire, En cours, Archivé » dans Règles : ces colonnes à la place des quatre · la colonne d'une carte = sa marque « - [Lire] … » ([X] la dernière, sinon la première) · ⇧←→ et 1-9 la changent · f cache la dernière
 [b]Filtres[/b]  / chercher · t choisir le tag (par groupes : jalons, type, thèmes) · s section · f cacher « Fait » · w texte complet · Échap tout effacer
 [b]Plein écran[/b]  double clic sur une colonne (ou z) : elle seule, sur toute la largeur · ←→ la colonne voisine · Échap (ou re-double clic) : les quatre
 [b]Gantt[/b]  G : le Gantt par tâche, v : par agent / par tâche, G ou Échap : retour au tableau · notes « gantt: a-b », lignes agents: / unit: / start: dans Règles · ligne rouge = avancement (cartes cochées, notes « at: 60% »), ┊ = horloge · ↑↓ (j k) ou un clic : éclaire une ligne d'un bout à l'autre
@@ -360,8 +388,7 @@ class KanbanApp(App):
         # ⌥←→ too: macOS terminals send them as « word left / right » (ESC b / ESC f, read as ctrl+←→)
         Binding("shift+left,less_than_sign,alt+left,ctrl+left", "move(-1)", "⇧← déplacer", show=False),
         Binding("shift+right,greater_than_sign,alt+right,ctrl+right", "move(1)", "⇧→ déplacer"),
-        Binding("1", "move_to('inbox')", show=False), Binding("2", "move_to('todo')", show=False),
-        Binding("3", "move_to('doing')", show=False), Binding("4", "move_to('done')", show=False),
+        *[Binding(str(n + 1), f"move_nth({n})", show=False) for n in range(9)],
         Binding("a", "add", "ajouter"), Binding("e", "edit", "modifier"), Binding("E", "editor", show=False),
         Binding("o", "open_issue", "issue"), Binding("i", "create_issue", show=False), Binding("c", "close_issue", show=False),
         Binding("slash", "search", "chercher"), Binding("t", "cycle_tag", "tag"), Binding("s", "cycle_section", show=False),
@@ -404,7 +431,7 @@ class KanbanApp(App):
     def compose(self) -> ComposeResult:
         yield Static(id="bar")
         with Horizontal(id="board"):
-            for key, name in COLUMNS:
+            for key, name in self.board.columns:   # the four, or « - columns: » (free)
                 with Vertical(classes="col", id=f"col-{key}"):
                     yield Label(name, classes="col-title", id=f"title-{key}")
                     yield CardList(id=f"list-{key}")
@@ -429,7 +456,7 @@ class KanbanApp(App):
             self.set_interval(3.0, self.check_mode)
         self.rebuild()
         self.call_after_refresh(self.rebuild)
-        self.query_one("#list-todo", OptionList).focus()
+        self.query_one(f"#list-{self.board.first_key}", OptionList).focus()
         self.set_interval(1.0, self.watch_file)
         self.set_interval(5.0, self.draw_gantt)   # the red line follows the clock
         self.load_issues()
@@ -455,6 +482,8 @@ class KanbanApp(App):
     def section_color(self, section: str) -> str:
         if is_inbox(section):
             return INBOX_COLOR
+        if section.strip().lower() in FILE_COLORS:   # « ## v1 » takes the colour of @v1
+            return FILE_COLORS[section.strip().lower()]
         ws = self.board.work_sections
         return SECTION_COLORS[ws.index(section) % len(SECTION_COLORS)] if section in ws else "#888888"
 
@@ -507,7 +536,7 @@ class KanbanApp(App):
         head.append("▌", style=self.bar_color(c))
         for tg in self.label_tags(c):
             head.append(f"{tg} ", style=f"{MUTED} italic" if later else f"bold {tag_color(tg)}")
-        body = Text(re.sub(r"\s*\(#\d+\)", "", c.text), style=f"{MUTED} italic" if later else MUTED if c.col == "done" else "")  # the issue is a chip
+        body = Text(re.sub(r"\s*\(#\d+\)", "", c.text), style=f"{MUTED} italic" if later else MUTED if c.col == "done" and not self.board.free else "")  # the issue is a chip
         tail = Text()
         for n in c.issues:
             st = self.gh.state(n)
@@ -528,7 +557,13 @@ class KanbanApp(App):
 
     def rebuild(self, keep: tuple[str, str] | None = None) -> None:
         keep = keep or self.current_key()
-        for key, _ in COLUMNS:
+        FILE_COLORS.clear()
+        FILE_COLORS.update(file_colors(self.board.tag_colors))
+        if [k for k, _ in self.board.columns] != [w.id[4:] for w in self.query(".col")]:
+            self.call_later(self.recolumn)   # « - columns: » changed in the file
+            return
+        names = dict(self.board.columns)
+        for key, _ in self.board.columns:
             cards = [c for c in self.board.cards if c.col == key and self.visible(c)]
             if key == "done":
                 cards = recent_first(cards)  # the last done on top
@@ -543,14 +578,29 @@ class KanbanApp(App):
                 ol.highlighted = idx if idx is not None else min(hi or 0, len(cards) - 1)
             total = sum(1 for c in self.board.cards if c.col == key)
             n = len(cards)
-            self.query_one(f"#title-{key}", Label).update(f"{COL_NAMES[key]}  {n}" + (f"/{total}" if n != total else ""))
-        self.query_one("#col-done").set_class(self.hide_done, "hidden")
+            self.query_one(f"#title-{key}", Label).update(f"{names[key]}  {n}" + (f"/{total}" if n != total else ""))
+            self.query_one(f"#col-{key}").set_class(self.hide_done and key == self.board.done_key, "hidden")
         self.update_bar()
         self.update_detail()
         self.draw_gantt()
         for scr in self.screen_stack:   # an open detail follows its card (e, a move… from inside it)
             if isinstance(scr, Detail):
                 scr.refresh_body()
+
+    async def recolumn(self) -> None:
+        """The columns changed in the file (« - columns: » added, edited,
+        removed): the board is made again with the new ones."""
+        if getattr(self, "_recolumning", False):
+            return
+        self._recolumning = True
+        try:
+            self.zoomed = None
+            await self.recompose()
+            self.apply_mode()
+        finally:
+            self._recolumning = False
+        self.rebuild()
+        self.query_one(f"#list-{self.board.first_key}", OptionList).focus()
 
     def update_bar(self) -> None:
         parts = [os.path.basename(self.board.path)]
@@ -572,11 +622,14 @@ class KanbanApp(App):
         w = self.screen_stack[0].focused if self.screen_stack else None   # the board's, under a dialog too
         if isinstance(w, OptionList) and (w.id or "").startswith("list-"):
             return w.id[5:]
-        return "todo"
+        return self.board.first_key
 
     def current(self) -> Card | None:
         key = self.focused_col()
-        ol = self.query_one(f"#list-{key}", OptionList)
+        try:
+            ol = self.query_one(f"#list-{key}", OptionList)
+        except Exception:   # the columns are being made again (recolumn)
+            return None
         cards = self.shown.get(key) or []
         if ol.highlighted is None or ol.highlighted >= len(cards):
             return None
@@ -656,9 +709,9 @@ class KanbanApp(App):
     def action_col(self, step: int) -> None:
         if self.alt_arrow(step, sideways=True):   # ⌥←→ sent as Échap then the arrow
             return
-        keys = [k for k, _ in COLUMNS if not (k == "done" and self.hide_done)]
+        keys = [k for k, _ in self.board.columns if not (k == self.board.done_key and self.hide_done)]
         cur = self.focused_col()
-        i = keys.index(cur) if cur in keys else 1
+        i = keys.index(cur) if cur in keys else keys.index(self.board.first_key)
         key = keys[(i + step) % len(keys)]
         if self.zoomed:   # full screen: ←→ show the next column, full screen too
             self.zoom(key)
@@ -666,7 +719,7 @@ class KanbanApp(App):
         ol.screen.set_focus(ol)   # now (focus() waits): an open detail reads it at once
 
     def action_move(self, step: int) -> None:
-        keys = [k for k, _ in COLUMNS]
+        keys = [k for k, _ in self.board.columns]
         c = self.current()
         if not c:
             return
@@ -691,6 +744,12 @@ class KanbanApp(App):
         if self.guard(self.board.swap, c, cards[i]):
             self.rebuild((c.text, c.section))
 
+    def action_move_nth(self, n: int) -> None:
+        """1-9: the card to the n-th column (1 À trier · 2 À faire · 3 En cours · 4 Fait, or the free ones)."""
+        keys = [k for k, _ in self.board.columns]
+        if n < len(keys):
+            self.action_move_to(keys[n])
+
     def action_move_to(self, col: str) -> None:
         c = self.current()
         if not c or c.col == col:
@@ -709,7 +768,7 @@ class KanbanApp(App):
         self.query_one(f"#list-{col}", OptionList).focus()
         self.call_after_refresh(self.rebuild, key)
         open_issues = [n for n in c.issues if self.gh.state(n) == "open"]
-        if col == "done" and open_issues and self.gh.ok:
+        if col == self.board.done_key and open_issues and self.gh.ok:
             nums = ", ".join("#" + n for n in open_issues)
             self.push_screen(Choose(f"Fermer {nums} sur GitHub ?", ["Oui, fermer", "Non"]),
                              lambda r: r and r.startswith("Oui") and self.close_issues(open_issues))
@@ -729,7 +788,10 @@ class KanbanApp(App):
         « À faire » / « En cours » / « Fait » in the section of the selected
         card (asked when the column is empty and there are several)."""
         col = self.focused_col()
-        if col == "inbox" or not self.board.work_sections:
+        if self.board.free:   # free columns: in the selected card's section, else the first
+            c = self.current()
+            sec = c.section if c else next(iter(self.board.work_sections), None)
+        elif col == "inbox" or not self.board.work_sections:
             col, sec = "inbox", None
         else:
             c = self.current()
@@ -738,7 +800,7 @@ class KanbanApp(App):
             sec = c.section if c and not is_inbox(c.section) else next((s for s in ws if s.strip().lower() != "plan"), ws[0])
 
         def write(text, section):
-            if not (text and text.strip() and (section or col == "inbox")):
+            if not (text and text.strip() and (section or col == "inbox" or self.board.free)):
                 return
             text = text.strip()
             if self.guard(self.board.add, text, section, col if col != "inbox" else "todo"):
@@ -753,7 +815,7 @@ class KanbanApp(App):
             if not (text and text.strip()):
                 return
             write(text, sec)
-        where = COL_NAMES[col] + (f" · {sec}" if sec else "")
+        where = dict(self.board.columns)[col] + (f" · {sec}" if sec else "")
         self.push_screen(Ask(f"Nouvelle carte (dans « {where} »)", placeholder="texte… (#12 pour une issue, @v1 pour un tag)",
                              tags=list(self.board.tag_counts())), asked)
 
@@ -891,8 +953,9 @@ class KanbanApp(App):
 
     def action_toggle_done(self) -> None:
         self.hide_done = not self.hide_done
-        if self.hide_done and self.focused_col() == "done":
-            self.query_one("#list-doing", OptionList).focus()
+        if self.hide_done and self.focused_col() == self.board.done_key:
+            keys = [k for k, _ in self.board.columns]
+            self.query_one(f"#list-{keys[max(0, len(keys) - 2)]}", OptionList).focus()
         self.rebuild()
 
     def action_toggle_wrap(self) -> None:
@@ -934,7 +997,7 @@ class KanbanApp(App):
     def zoom(self, col: str | None) -> None:
         self.zoomed = col
         self.query_one("#board").set_class(bool(col), "zoom")
-        for key, _ in COLUMNS:
+        for key, _ in self.board.columns:
             self.query_one(f"#col-{key}").set_class(key == col, "zoomed")
         self.call_after_refresh(self.rebuild)   # the cards get the whole width
 
@@ -1174,7 +1237,7 @@ class KanbanApp(App):
         if not c:
             return None
         t = Text()
-        t.append(f"{COL_NAMES[c.col]} · {c.section}", style=f"bold {self.section_color(c.section)}")
+        t.append(f"{dict(self.board.columns)[c.col]} · {c.section}", style=f"bold {self.section_color(c.section)}")
         if c.group:
             t.append(f" › {c.group}", style=MUTED)
         t.append(f"   ligne {c.line + 1}\n\n", style=MUTED)
@@ -1199,7 +1262,7 @@ class KanbanApp(App):
 # The board's keys inside an open detail (a modal screen doesn't pass them on):
 # e, a, ⇧←→, 1-4, o i c, x… act on the card shown; the detail's own stay its.
 _OWN = {"escape", "enter", "q", "up", "down", "left", "right", "h", "j", "k", "l"}
-_BOARD_ACTIONS = {"move", "move_to", "add", "edit", "editor", "open_issue", "create_issue", "close_issue",
+_BOARD_ACTIONS = {"move", "move_to", "move_nth", "add", "edit", "editor", "open_issue", "create_issue", "close_issue",
                   "reorder", "claude", "refresh_gh", "toggle_mode", "cycle_tag", "toggle_wrap"}
 Detail.BINDINGS = Detail.BINDINGS + [
     Binding(",".join(k for k in b.key.split(",") if k not in _OWN), "app." + b.action, show=False)

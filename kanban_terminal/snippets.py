@@ -8,6 +8,7 @@ Rules section (one line per tag), and also from a « ## Tags » table:
     - @v1: version 1                | tag | description |
     - @idée: pas encore triée       |---|---|
                                     | @v1 | version 1 |
+                                    | @ui | l'interface | magenta |   (a colour: optional)
 
 It writes .vscode/markdown.code-snippets next to the file: typing « @v » (or
 « v1 ») in a Markdown file then offers @v1 with its description. It also lists
@@ -26,24 +27,16 @@ from __future__ import annotations
 import argparse
 import json
 import os
-import re
 import sys
 
-from .model import TAG, tag_descriptions
+from .model import TABLE_ROW as ROW, TAG, tag_descriptions, tags_table
 
-ROW = re.compile(r"^\|\s*@([\w-]+)\s*\|\s*(.*?)\s*\|\s*$")   # « | @v1 | version 1 | »
 NAMES = ("idee.md", "idées.md", "ideas.md", "TODO.md", "todo.md", "KANBAN.md", "kanban.md")
 
 
 def table_tags(lines: list[str]) -> dict[str, str]:
     """{tag: description} from the table of a « ## Tags » section."""
-    info, inside = {}, False
-    for line in lines:
-        if line.startswith("## "):
-            inside = line[3:].strip().lower() == "tags"
-        elif inside and (m := ROW.match(line.strip())):
-            info[m.group(1)] = m.group(2)
-    return info
+    return {t: d for t, (d, _) in tags_table(lines).items()}
 
 
 def all_tags(lines: list[str]) -> dict[str, str]:

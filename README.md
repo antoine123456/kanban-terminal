@@ -39,7 +39,7 @@ Dans VS Code, ouvre un terminal dans le panneau du bas (⌃`), lance `kanban`, p
 | | |
 |---|---|
 | ← → ↑ ↓ (ou h j k l), clic | se déplacer, un clic sélectionne ; **Entrée** (seulement) : détail de la carte (notes, issues). Dedans, les flèches passent d'une carte à l'autre, les touches du tableau marchent (**e**, **⇧←→**, **1-4**, **o**, **x**…) et le détail suit la carte ; un clic sur une autre carte montre la sienne, ailleurs le ferme |
-| **⇧← ⇧→** (ou **⌥← ⌥→**, `<` `>`), **1 2 3 4** | déplacer la carte : À trier / À faire / En cours / Fait |
+| **⇧← ⇧→** (ou **⌥← ⌥→**, `<` `>`), **1 2 3 4** | déplacer la carte : À trier / À faire / En cours / Fait (colonnes libres : **1** à **9**, la n-ième) |
 | **⌥↑ ⌥↓** (ou **⇧↑ ⇧↓**) | monter / descendre la carte dans sa liste (et dans le fichier, dans sa section) : en haut, la plus prioritaire |
 | **a** | ajouter une carte dans la colonne où l'on est : « À trier », ou « À faire » / « En cours » / « Fait » dans la section de la carte choisie (la première si la colonne est vide) |
 | **e** / **E** | modifier le texte (dans le champ, ↑↓ vont au début / à la fin ; un texte long s'affiche en entier dessous, sur plusieurs lignes) / ouvrir le fichier à la ligne dans VS Code (`code -g`) ou `$EDITOR` |
@@ -117,6 +117,29 @@ Une section « Règles » (ou « Rules ») n'a pas de cartes, ni « Tags », ni 
 ```
 
 **Couleurs des tags** : un jalon (`@v1`, `@volet2`…) colore la barre à gauche de la carte, avec la même couleur que sa phase dans le Gantt. Les autres tags s'écrivent avant le texte, en gras et en couleur (toujours la même pour un tag) : `[idée]` dans la boîte « À trier » et `@idée` une fois la carte rangée s'affichent pareil. Le menu **t** et le détail (**Entrée**) montrent la description de chaque tag. Un jalon sans description prend le nom de la section où sont ses cartes.
+
+**Choisir la couleur d'un tag** : une troisième case dans le tableau « ## Tags », un nom de couleur (anglais ou français : `magenta`, `vert`, `bright_red`, `orange`…) ou un code `#hex`. Sans couleur, ou avec un nom inconnu, le tag garde sa couleur automatique. Pour un jalon, la couleur vaut pour la barre de ses cartes et pour sa section « ## v1 » (`*v1` s'écrit dans une carte pour la ranger ; la carte garde ensuite `@v1`, c'est ce tag que la ligne colore — `| *v1 | … |` marche aussi). Le Gantt garde ses couleurs de phase.
+
+```markdown
+## Tags
+| tag | description | couleur |
+|---|---|---|
+| @ui | l'interface | magenta |
+| @v1 | version 1 | #2e9e6a |
+| @bug | un bug | rouge |
+```
+
+**Colonnes libres (prise de notes)** : une ligne `- columns: Lire, En cours, Archivé` (ou `- colonnes: …`) dans les Règles remplace les quatre colonnes par celles-là, dans cet ordre. La colonne d'une carte est alors sa marque, `- [Lire] Dune` (majuscules ignorées, jusqu'à 40 caractères) ; `[X]` va dans la dernière, une ligne sans marque (ou avec une autre) dans la première. **⇧←→** et **1**-**9** changent la marque ; **a** ajoute dans la colonne où l'on est, dans la section de la carte choisie (sinon la première, ou « ## Notes » créée) ; **f** cache la dernière colonne. Les sections restent des catégories (la couleur de la barre, le filtre **s**), le Pending est une section comme les autres et une ligne `- ` est toujours une carte (pas une note de celle du dessus). Enlever la ligne rend les quatre colonnes ; le tableau suit le fichier sans redémarrer.
+
+```markdown
+## Règles
+- columns: Lire, En cours, Archivé
+
+## Livres
+- [Lire] Dune @roman
+- [En cours] Le Horla
+- [Archivé] Germinal
+```
 
 **Les tags proposés en tapant, dans VS Code** : `kanban-snippets` lit les tags et leurs descriptions (lignes `- @tag: …` des Règles, ou tableau `| @tag | description |` sous une section « ## Tags ») et écrit `.vscode/markdown.code-snippets` à côté du fichier. Taper `@v` dans un fichier Markdown propose alors `@v1` avec sa description. La commande signale aussi les tags utilisés sans description.
 
