@@ -33,7 +33,7 @@ kanban --no-splash               # sans l'animation d'accueil (aussi : KANBAN_NO
 
 **Accueil** : au lancement, par-dessus le tableau déjà affiché et utilisable, « KANBAN » se forme en pur ASCII — des caractères au hasard (lettres, ponctuation) qui clignotent dans les couleurs du tableau (celles de ses sections), puis se fixent d'une couleur unie —, « terminal » se décode dessous, six caractères quittent le titre pour devenir « by coda », y retournent, puis le titre explose : les caractères s'envolent dans tous les sens, au-dessus des cartes. Entre les caractères, le tableau reste visible. Environ 2,5 secondes ; la première touche ou le premier clic l'arrête et fait son travail habituel. Le titre prend la taille qui tient dans le terminal, sinon une ligne.
 
-**Versions** : en haut à droite, celle du projet du fichier — une ligne `- version: 1.2` dans les Règles, sinon celle de `pyproject.toml`, `package.json` ou `Cargo.toml` du dossier, sinon le dernier tag git ; en bas à droite, celle de kanban-terminal (`KT v0.1.0`).
+**Versions** : en haut à droite, celle du projet du fichier — une ligne `- version: 1.2` dans les Règles, sinon celle de `pyproject.toml`, `package.json` ou `Cargo.toml` du dossier, sinon le dernier tag git ; en bas à droite, celle de kanban-terminal (`KT v0.2.0`).
 
 **Sans fichier d'idées** : `kanban` dans un dossier qui n'en a pas crée `idee.md`, avec les sections habituelles (Règles, Tags, Idées, Correction, Plan, Pending).
 

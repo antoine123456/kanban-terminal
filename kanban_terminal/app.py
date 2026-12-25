@@ -385,6 +385,7 @@ class KanbanApp(App):
         color: $block-cursor-foreground; background: $block-cursor-background; text-style: bold;
     }
     #detail { height: auto; max-height: 3; padding: 0 1; color: $text; background: $boost; }
+    #detail.empty { display: none; }
     ModalScreen { align: center middle; }
     .dialog { width: 70%; max-width: 100; height: auto; max-height: 90%; border: round $accent; background: $surface; padding: 0 1; }
     .dialog.wide { width: 90%; max-width: 140; }
@@ -721,8 +722,9 @@ class KanbanApp(App):
     def update_detail(self) -> None:
         c = self.current()
         d = self.query_one("#detail", Static)
+        d.set_class(not c, "empty")   # no card chosen: the line goes, the board gets it
         if not c:
-            d.update(Text("—", style=MUTED))
+            d.update("")
             return
         t = Text()
         t.append(f"{c.section}", style=f"bold {self.section_color(c.section)}")

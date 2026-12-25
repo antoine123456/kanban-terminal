@@ -71,5 +71,29 @@ class VersionTest(unittest.TestCase):
         asyncio.run(run())
 
 
+
+class DetailLineTest(unittest.TestCase):
+    def test_no_card_chosen_no_line(self):
+        fd, path = tempfile.mkstemp(suffix=".md")
+        os.write(fd, "## Idées\n- [ ] une carte\n\n## Pending\n".encode()); os.close(fd)
+
+        async def run():
+            app = KanbanApp(path, repo=None)
+            app.gh.available = False
+            async with app.run_test(size=(100, 16)) as pilot:
+                await pilot.pause()
+                board = app.query_one("#board").region.height
+                self.assertTrue(app.query_one("#detail").display)       # « À faire »: its card's line
+                await pilot.press("right")                             # « En cours », empty
+                await pilot.pause()
+                self.assertFalse(app.query_one("#detail").display)      # no « — » line
+                self.assertEqual(app.query_one("#board").region.height, board + 1)   # the board gets it
+                await pilot.press("left")
+                await pilot.pause()
+                self.assertTrue(app.query_one("#detail").display)
+        asyncio.run(run())
+        os.remove(path)
+
+
 if __name__ == "__main__":
     unittest.main()

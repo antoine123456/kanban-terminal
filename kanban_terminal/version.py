@@ -1,5 +1,5 @@
 """The versions on screen (#34, #35): kanban-terminal's own, bottom right
-(« KT v0.1.0 »), and the one of the project the idea file belongs to, top
+(« KT v0.2.0 »), and the one of the project the idea file belongs to, top
 right. The project's is looked for, in order:
 
   1. « - version: 1.2 » in the file's Rules section,
