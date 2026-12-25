@@ -28,7 +28,10 @@ kanban                 # cherche idee.md, ideas.md, TODO.md… dans le dossier c
 kanban chemin/idees.md
 kanban --repo propriétaire/nom   # si le dépôt GitHub n'est pas celui du git du fichier
 kanban --theme light             # ou dark ; auto par défaut (aussi : KANBAN_THEME=light)
+kanban --no-splash               # sans l'animation d'accueil (aussi : KANBAN_NO_SPLASH=1)
 ```
+
+**Accueil** : au lancement, « kanban » se dessine en ASCII art, puis « terminal » et « by coda », environ deux secondes ; une touche ou un clic passe directement au tableau (la touche ne fait rien d'autre).
 
 **Clair ou sombre** : comme le terminal autour. Au démarrage, le tableau demande au terminal sa couleur de fond ; sinon il lit le thème de VS Code (`workbench.colorTheme`, ou le thème jour / nuit si `window.autoDetectColorScheme` est activé), sinon l'apparence du système. Il suit ensuite les changements (VS Code ou macOS qui passent en mode nuit) toutes les 3 s. **T** bascule à la main.
 

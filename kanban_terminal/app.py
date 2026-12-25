@@ -328,6 +328,84 @@ class Detail(ModalScreen[None]):
         self.dismiss(None)
 
 
+# ── Welcome (#29): the name in ASCII art, then the board ──
+# A 3-row block font (it fits VS Code's bottom panel), one colour a letter.
+FONT = {"k": ["█  █", "█▄▀ ", "█ ▀▄"], "a": ["▄▀▀▄", "█▄▄█", "█  █"],
+        "n": ["█▄ █", "█ ▀█", "█  █"], "b": ["█▀▀▄", "█▀▀▄", "█▄▄▀"]}
+TITLE_COLORS = ["#4f8ff7", "#6f86f0", "#8f7de9", "#af74e2", "#c678dd", "#e06c75"]
+SUBTITLE, BYLINE = "t e r m i n a l", "by coda"
+STEP = 2   # title columns shown a frame
+
+
+def splash_frames(width: int = 80, height: int = 24) -> list[Text]:
+    """The animation, frame by frame: « kanban » drawn from the left, two
+    columns a frame, « terminal » typed a letter a frame, « by coda » coming
+    up from grey, then a short hold. Too small a panel: one line."""
+    word = "kanban"
+    rows = ["  ".join(FONT[ch][r] for ch in word) for r in range(3)]
+    w = len(rows[0])
+    if width < w + 2 or height < 7:
+        line = Text.assemble(("kanban", f"bold {TITLE_COLORS[0]}"), ("-terminal", "bold"), ("  by coda", f"{MUTED} italic"))
+        return [line] * 25
+
+    def draw(cols: int, sub: int, by: str | None) -> Text:
+        t = Text(justify="center")
+        for r in range(3):
+            x = 0
+            for i, ch in enumerate(word):
+                glyph = FONT[ch][r][:max(0, cols - x)]
+                t.append(glyph, style=f"bold {TITLE_COLORS[i]}")
+                x += 4
+                if i < len(word) - 1:
+                    t.append("  "[:max(0, cols - x)])
+                    x += 2
+            t.append(" " * (w - min(cols, w)) + "\n")   # the line keeps its width: centred, it doesn't move
+        t.append("\n" + SUBTITLE[:sub].ljust(len(SUBTITLE)).center(w) + "\n", style="bold")
+        t.append("\n" + (BYLINE if by else "").center(w), style=by or "")
+        return t
+
+    frames = [draw(c, 0, None) for c in range(0, w + STEP, STEP)]
+    frames += [draw(w, n, None) for n in range(1, len(SUBTITLE) + 1)]
+    frames += [draw(w, len(SUBTITLE), st) for st in (f"{MUTED} italic", f"{MUTED} italic", "italic", "bold italic")]
+    return frames + [frames[-1]] * 18   # the hold
+
+
+class Splash(ModalScreen[None]):
+    """The welcome, at start (kanban --no-splash, KANBAN_NO_SPLASH=1: none):
+    any key or a click goes straight to the board."""
+    DEFAULT_CSS = """
+    Splash { align: center middle; background: $background; }
+    Splash > Static { width: 100%; content-align: center middle; height: auto; }
+    """
+    FPS = 0.035
+
+    def compose(self) -> ComposeResult:
+        yield Static(id="splash-art")
+
+    def on_mount(self) -> None:
+        self.frames = splash_frames(self.app.size.width, self.app.size.height)
+        self.n = 0
+        self.tick()
+        self.timer = self.set_interval(self.FPS, self.tick)
+
+    def tick(self) -> None:
+        if self.n >= len(self.frames):
+            self.timer.stop()
+            self.dismiss(None)
+            return
+        self.query_one("#splash-art", Static).update(self.frames[self.n])
+        self.n += 1
+
+    def on_key(self, e: events.Key) -> None:
+        e.stop()
+        self.n = len(self.frames)
+        self.tick()
+
+    def on_click(self) -> None:
+        self.n = len(self.frames)
+        self.tick()
+
+
 HELP = """[b]Se déplacer[/b]  ←→ colonne · ↑↓ carte · clic : sélectionner · Entrée : détail (les flèches et les touches du tableau y marchent, un clic sur une autre carte montre la sienne, ailleurs le ferme)
 [b]Déplacer la carte[/b]  ⇧← ⇧→ (ou ⌥← ⌥→, < >) — hors de « À trier » : la section de son jalon (@v1 → ## v1), un @bug dans Correction, sinon la première — · 1 À trier · 2 À faire · 3 En cours · 4 Fait (colonnes libres : 1-9) · ⌥↑ ⌥↓ (ou ⇧↑ ⇧↓) monter / descendre (en haut = prioritaire)
 [b]Écrire[/b]  a ajouter dans la colonne où l'on est (À trier, ou À faire / En cours / Fait dans la section de la carte choisie, sinon la première) · e modifier le texte (↑↓ début / fin ; long, il s'affiche en entier dessous) · E ouvrir dans l'éditeur à la ligne
@@ -339,6 +417,7 @@ HELP = """[b]Se déplacer[/b]  ←→ colonne · ↑↓ carte · clic : sélecti
 [b]Plein écran[/b]  double clic sur une colonne (ou z) : elle seule, sur toute la largeur · ←→ la colonne voisine · Échap (ou re-double clic) : les quatre
 [b]Gantt[/b]  G : le Gantt par tâche, v : par agent / par tâche, G ou Échap : retour au tableau · notes « gantt: a-b », lignes agents: / unit: / start: dans Règles · ligne rouge = avancement (cartes cochées, notes « at: 60% »), ┊ = horloge · ↑↓ (j k) ou un clic : éclaire une ligne d'un bout à l'autre
 [b]Tests[/b]  U : la barre verte / rouge façon JUnit (pytest, unittest, Maven, Gradle) · r lancer / relancer · ↑↓ un test → sa trace · Entrée ou clic sur un échec : son fichier à la ligne dans VS Code · U ou Échap : retour au tableau · commande : tests
+[b]Accueil[/b]  l'animation au lancement : une touche ou un clic la passe · kanban --no-splash (ou KANBAN_NO_SPLASH=1) : sans
 [b]Fichier[/b]  rechargé tout seul quand il change · r recharger · q quitter
 [b]Thème[/b]  clair / sombre comme VS Code (suit ses changements) · T basculer à la main
 [b]Claude[/b]  x traiter la carte avec Claude · X traiter « À trier » (Pending) · le tableau revient quand Claude se ferme"""
@@ -406,8 +485,10 @@ class KanbanApp(App):
         """$muted: the terminal's grey, never a « 50% » colour (see CSS)."""
         return {**super().get_theme_variable_defaults(), "muted": "ansi_bright_black"}
 
-    def __init__(self, path: str, repo: str | None = None, mode: str = th.DARK, follow: bool = True):
+    def __init__(self, path: str, repo: str | None = None, mode: str = th.DARK, follow: bool = True,
+                 splash: bool = False):
         super().__init__()
+        self.splash = splash      # the welcome animation first (Splash)
         self.mode = mode          # light / dark, like the editor around (theme.py)
         self.follow = follow      # keep following VS Code / the OS when they change
         self._sys_mode: str | None = None
@@ -460,6 +541,8 @@ class KanbanApp(App):
         self.set_interval(1.0, self.watch_file)
         self.set_interval(5.0, self.draw_gantt)   # the red line follows the clock
         self.load_issues()
+        if self.splash:
+            self.push_screen(Splash())
 
     # ── light / dark ──
     def apply_mode(self) -> None:
@@ -1304,6 +1387,7 @@ def main(argv: list[str] | None = None) -> None:
     ap.add_argument("--repo", help="dépôt GitHub propriétaire/nom (par défaut : celui du git du fichier)")
     ap.add_argument("--theme", choices=["auto", "light", "dark"], default=os.environ.get("KANBAN_THEME", "auto"),
                     help="clair, sombre, ou auto : comme le terminal / VS Code / le système (par défaut)")
+    ap.add_argument("--no-splash", action="store_true", help="sans l'animation d'accueil (ou KANBAN_NO_SPLASH=1)")
     a = ap.parse_args(argv)
     path = os.path.expanduser(a.file) if a.file else os.getcwd()
     if os.path.isdir(path):  # kanban ~/Documents/projet : its idee.md, TODO.md…
@@ -1313,7 +1397,8 @@ def main(argv: list[str] | None = None) -> None:
     auto = a.theme == "auto"
     mode = th.detect() if auto else a.theme
     tolerant_input()
-    KanbanApp(path, a.repo, mode, follow=auto).run()
+    splash = not a.no_splash and not os.environ.get("KANBAN_NO_SPLASH")
+    KanbanApp(path, a.repo, mode, follow=auto, splash=splash).run()
 
 
 if __name__ == "__main__":
