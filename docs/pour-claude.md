@@ -31,6 +31,7 @@ enregistrement (numérotation du Pending, tags manquants). Donc :
 - start: 2026-11-27 11:11       le début de la demande en cours (heure réelle)
 - columns: Lire, Archivé        (facultatif) des colonnes libres : la colonne d'une carte
                                 est alors sa marque, - [Lire] … — garde-la en la modifiant
+- version: 1.2                  (facultatif) la version du projet, en haut à droite du tableau
 
 ## Tags                         un tableau | @tag | description |, une ligne par tag
 | @v1 | version 1 (milestone GitHub) | vert |   3e case, facultative : la couleur (nom ou #hex)

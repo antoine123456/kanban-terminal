@@ -25,6 +25,7 @@ from textual.widgets.option_list import Option
 from . import gantt as gt
 from . import junit
 from . import splash as sp
+from . import version as ver
 from . import theme as th
 from .gh import GitHub, milestone_tag, tag_milestone
 from .model import STAR, TAG, Board, Card, is_inbox, recent_first
@@ -161,15 +162,17 @@ class Ask(ModalScreen[str | None]):
     """One line of text (add, edit, search); with tags, @ completes them."""
     BINDINGS = [Binding("escape", "cancel", "Annuler"), Binding("tab", "complete", show=False, priority=True)]
 
-    def __init__(self, title: str, value: str = "", placeholder: str = "", tags: list[str] | None = None):
+    def __init__(self, title: str, value: str = "", placeholder: str = "", tags: list[str] | None = None,
+                 select: bool = True):
         super().__init__()
         self.title_, self.value, self.placeholder, self.tags = title, value, placeholder, tags
+        self.select = select   # False: the value is a start (« @ »), typing goes after it
 
     def compose(self) -> ComposeResult:
         with Vertical(classes="dialog"):
             yield Label(self.title_, classes="dlg-title")
             yield LineInput(value=self.value, placeholder=self.placeholder,
-                            suggester=TagSuggester(self.tags) if self.tags else None)
+                            suggester=TagSuggester(self.tags) if self.tags else None, select_on_focus=self.select)
             yield Static(id="ask-full")   # the whole text, on several lines, when it doesn't fit
             hint = "Entrée pour valider · Échap pour annuler · ↑↓ début / fin"
             if self.tags:
@@ -329,42 +332,9 @@ class Detail(ModalScreen[None]):
         self.dismiss(None)
 
 
-class SplashView(Static, can_focus=True):
-    """The welcome (splash.py), played in the board's place: the bar and the
-    keys stay. Any key or a click ends it, and does nothing else."""
-
-    FPS = 0.04
-
-    def play(self) -> None:
-        self.frames = sp.frames(self.size.width, self.size.height)
-        self.n = 0
-        self.focus()
-        self.tick()
-        self.timer = self.set_interval(self.FPS, self.tick)
-
-    def tick(self) -> None:
-        if self.n >= len(self.frames):
-            self.timer.stop()
-            self.app.end_splash()
-            return
-        self.update(self.frames[self.n])
-        self.n += 1
-
-    def on_key(self, e: events.Key) -> None:
-        e.stop()
-        e.prevent_default()
-        self.n = len(self.frames)
-        self.tick()
-
-    def on_click(self, e: events.Click) -> None:
-        e.stop()
-        self.n = len(self.frames)
-        self.tick()
-
-
 HELP = """[b]Se déplacer[/b]  ←→ colonne · ↑↓ carte · clic : sélectionner · Entrée : détail (les flèches et les touches du tableau y marchent, un clic sur une autre carte montre la sienne, ailleurs le ferme)
 [b]Déplacer la carte[/b]  ⇧← ⇧→ (ou ⌥← ⌥→, < >) — hors de « À trier » : la section de son jalon (@v1 → ## v1), un @bug dans Correction, sinon la première — · 1 À trier · 2 À faire · 3 En cours · 4 Fait (colonnes libres : 1-9) · ⌥↑ ⌥↓ (ou ⇧↑ ⇧↓) monter / descendre (en haut = prioritaire)
-[b]Écrire[/b]  a ajouter dans la colonne où l'on est (À trier, ou À faire / En cours / Fait dans la section de la carte choisie, sinon la première) · e modifier le texte (↑↓ début / fin ; long, il s'affiche en entier dessous) · E ouvrir dans l'éditeur à la ligne
+[b]Écrire[/b]  @ ajouter une carte en commençant par ses tags (« @ » déjà tapé) · a ajouter dans la colonne où l'on est (À trier, ou À faire / En cours / Fait dans la section de la carte choisie, sinon la première) · e modifier le texte (↑↓ début / fin ; long, il s'affiche en entier dessous) · E ouvrir dans l'éditeur à la ligne
 [b]GitHub[/b]  o ouvrir l'issue · i créer l'issue de la carte · c fermer / rouvrir l'issue · g actualiser
 [b]Jalon[/b]  *v1 dans le texte d'une carte : elle va dans la section « ## v1 » (créée au besoin), sous le groupe de son premier tag (« ui: »), et garde @v1 — en l'écrivant ici (a, e) ou dans le fichier (kanban-tidy)
 [b]Tags[/b]  @volet1, @v2… colorent la barre de gauche · les autres s'écrivent en gras, en couleur, avant le texte · leur sens : « - @tag: description » dans Règles, ou le tableau « ## Tags » (montré par t et Entrée) · leur couleur : 3e case du tableau, « | @ui | l'interface | magenta | » (un nom, en français aussi, ou #hex) — un jalon @v1 colore aussi sa section « ## v1 »
@@ -373,7 +343,8 @@ HELP = """[b]Se déplacer[/b]  ←→ colonne · ↑↓ carte · clic : sélecti
 [b]Plein écran[/b]  double clic sur une colonne (ou z) : elle seule, sur toute la largeur · ←→ la colonne voisine · Échap (ou re-double clic) : les quatre
 [b]Gantt[/b]  G : le Gantt par tâche, v : par agent / par tâche, G ou Échap : retour au tableau · notes « gantt: a-b », lignes agents: / unit: / start: dans Règles · ligne rouge = avancement (cartes cochées, notes « at: 60% »), ┊ = horloge · ↑↓ (j k) ou un clic : éclaire une ligne d'un bout à l'autre
 [b]Tests[/b]  U : la barre verte / rouge façon JUnit (pytest, unittest, Maven, Gradle) · r lancer / relancer · ↑↓ un test → sa trace · Entrée ou clic sur un échec : son fichier à la ligne dans VS Code · U ou Échap : retour au tableau · commande : tests
-[b]Accueil[/b]  l'animation au lancement : une touche ou un clic la passe · kanban --no-splash (ou KANBAN_NO_SPLASH=1) : sans
+[b]Accueil[/b]  l'animation au lancement, par-dessus le tableau déjà utilisable : la première touche ou le premier clic l'arrête (et fait son travail) · kanban --no-splash (ou KANBAN_NO_SPLASH=1) : sans
+[b]Versions[/b]  en haut à droite celle du projet (« - version: » dans Règles, sinon pyproject.toml / package.json / Cargo.toml, sinon le dernier tag git) · en bas à droite celle de kanban-terminal (KT)
 [b]Fichier[/b]  rechargé tout seul quand il change · r recharger · q quitter
 [b]Thème[/b]  clair / sombre comme VS Code (suit ses changements) · T basculer à la main
 [b]Claude[/b]  x traiter la carte avec Claude · X traiter « À trier » (Pending) · le tableau revient quand Claude se ferme"""
@@ -384,6 +355,9 @@ class KanbanApp(App):
     CSS = """
     Screen { layout: vertical; }
     #bar { height: 1; padding: 0 1; background: $panel; color: $muted; }
+    #foot { dock: bottom; height: 1; }
+    #foot Footer { dock: none; width: 1fr; }
+    #app-version { width: auto; padding: 0 1; color: $muted; background: $footer-background; }
     #board { height: 1fr; }
     .col { width: 1fr; height: 1fr; border: round $panel-lighten-2; padding: 0; }
     .col:focus-within { border: round $accent; }
@@ -394,9 +368,8 @@ class KanbanApp(App):
     .col OptionList { height: 1fr; border: none; padding: 0; background: transparent; scrollbar-size-vertical: 1; }
     .col OptionList:focus { border: none; }
     #gantt { height: 1fr; padding: 0 1; display: none; overflow-y: auto; }
-    #splash { height: 1fr; display: none; }
-    .splash-view #splash { display: block; }
-    .splash-view #board, .splash-view #detail { display: none; }
+    Screen { layers: base splash; }
+    .spark { layer: splash; position: absolute; width: 1; height: 1; background: transparent; }
     .gantt-view #gantt { display: block; }
     .gantt-view #board, .gantt-view #detail { display: none; }
     #tests { height: 1fr; display: none; padding: 0 1; }
@@ -427,7 +400,7 @@ class KanbanApp(App):
         Binding("shift+left,less_than_sign,alt+left,ctrl+left", "move(-1)", "⇧← déplacer", show=False),
         Binding("shift+right,greater_than_sign,alt+right,ctrl+right", "move(1)", "⇧→ déplacer"),
         *[Binding(str(n + 1), f"move_nth({n})", show=False) for n in range(9)],
-        Binding("a", "add", "ajouter"), Binding("e", "edit", "modifier"), Binding("E", "editor", show=False),
+        Binding("a", "add", "ajouter"), Binding("at", "add('@')", show=False), Binding("e", "edit", "modifier"), Binding("E", "editor", show=False),
         Binding("o", "open_issue", "issue"), Binding("i", "create_issue", show=False), Binding("c", "close_issue", show=False),
         Binding("slash", "search", "chercher"), Binding("t", "cycle_tag", "tag"), Binding("s", "cycle_section", show=False),
         Binding("f", "toggle_done", show=False), Binding("w", "toggle_wrap", show=False), Binding("escape", "back", show=False), Binding("z", "zoom", show=False),
@@ -447,11 +420,16 @@ class KanbanApp(App):
     def __init__(self, path: str, repo: str | None = None, mode: str = th.DARK, follow: bool = True,
                  splash: bool = False):
         super().__init__()
-        self.splash = splash      # the welcome animation first (SplashView)
+        self.splash = splash      # the welcome animation first, over the board (play_splash)
+        self.splash_frames: list = []
+        self.splash_n = 0
+        self.splash_timer = None
+        self.sparks: list[Static] = []
         self.mode = mode          # light / dark, like the editor around (theme.py)
         self.follow = follow      # keep following VS Code / the OS when they change
         self._sys_mode: str | None = None
         self.board = Board(path)
+        self.project_version = ver.project_version(self.board.path)   # top right (version.py)
         self.gh = GitHub(os.path.dirname(self.board.path), repo)
         self.query_text = ""
         self.tag: str | None = None
@@ -470,7 +448,6 @@ class KanbanApp(App):
     # ── layout ──
     def compose(self) -> ComposeResult:
         yield Static(id="bar")
-        yield SplashView(id="splash")
         with Horizontal(id="board"):
             for key, name in self.board.columns:   # the four, or « - columns: » (free)
                 with Vertical(classes="col", id=f"col-{key}"):
@@ -482,7 +459,9 @@ class KanbanApp(App):
             yield OptionList(id="tests-list")
             yield Static(id="tests-trace")
         yield Static(id="detail")
-        yield Footer()
+        with Horizontal(id="foot"):
+            yield Footer()
+            yield Static(f"KT {ver.label(ver.app_version())}", id="app-version")
 
     def on_resize(self) -> None:
         self.call_after_refresh(self.rebuild)
@@ -501,13 +480,55 @@ class KanbanApp(App):
         self.set_interval(1.0, self.watch_file)
         self.set_interval(5.0, self.draw_gantt)   # the red line follows the clock
         self.load_issues()
-        if self.splash:   # the welcome in the board's place, then the board
-            self.screen.set_class(True, "splash-view")
-            self.call_after_refresh(self.query_one(SplashView).play)
+        if self.splash:   # the welcome, over the board (splash.py)
+            self.call_after_refresh(self.play_splash)
+
+    # ── the welcome: over the board, already usable ──
+    SPLASH_FPS = 0.04
+
+    async def play_splash(self) -> None:
+        """One small widget a run of characters, on a layer above the board:
+        between them, the board shows. The characters flash in the board's
+        colours (its sections'), the title settles in the first one."""
+        colors = [self.section_color(s) for s in self.board.work_sections] or list(SECTION_COLORS)
+        colors = list(dict.fromkeys(colors + [INBOX_COLOR]))
+        frames = sp.frames(self.size.width, self.size.height, colors)
+        self.sparks = [Static(classes="spark") for _ in range(max(len(f) for f in frames))]
+        await self.screen.mount_all(self.sparks)
+        self.splash_frames, self.splash_n = frames, 0
+        self.splash_timer = self.set_interval(self.SPLASH_FPS, self.splash_tick)
+        self.splash_tick()
+
+    def splash_tick(self) -> None:
+        if self.splash_n >= len(self.splash_frames):
+            self.end_splash()
+            return
+        runs = self.splash_frames[self.splash_n]
+        for i, w in enumerate(self.sparks):
+            if i < len(runs):
+                x, y, t = runs[i]
+                w.styles.offset = (x, y)
+                w.styles.width = t.cell_len
+                w.update(t)
+                w.display = True
+            else:
+                w.display = False
+        self.splash_n += 1
 
     def end_splash(self) -> None:
-        self.screen.set_class(False, "splash-view")
-        self.query_one(f"#list-{self.board.first_key}", OptionList).focus()
+        """At its end, or at the first key / click (which still does its job)."""
+        if self.splash_timer is None:
+            return
+        self.splash_timer.stop()
+        self.splash_timer = None
+        for w in self.sparks:
+            w.remove()
+        self.sparks = []
+
+    async def on_event(self, event: events.Event) -> None:
+        if isinstance(event, (events.Key, events.MouseDown)) and self.splash_timer:
+            self.end_splash()
+        await super().on_event(event)
 
     # ── light / dark ──
     def apply_mode(self) -> None:
@@ -663,7 +684,14 @@ class KanbanApp(App):
             f.append(f"« {self.query_text} »")
         if self.hide_done:
             f.append("sans Fait")
-        bar = "  ·  ".join(parts) + ("   filtres : " + ", ".join(f) + " (Échap)" if f else "   ? aide")
+        bar = Text("  ·  ".join(parts) + ("   filtres : " + ", ".join(f) + " (Échap)" if f else "   ? aide"))
+        if self.project_version:   # the project's version, on the right
+            right = Text(ver.label(self.project_version), style="bold")
+            w = self.query_one("#bar", Static).size.width - 2   # padding
+            room = w - bar.cell_len - right.cell_len
+            if room >= 2:
+                bar.append(" " * room)
+                bar.append_text(right)
         self.query_one("#bar", Static).update(bar)
 
     def focused_col(self) -> str:
@@ -726,6 +754,7 @@ class KanbanApp(App):
         keep = self.current_key()
         try:
             self.board.load()
+            self.project_version = ver.project_version(self.board.path)
         except OSError as err:
             self.notify(str(err), severity="error")
             return
@@ -831,7 +860,7 @@ class KanbanApp(App):
                 self.call_from_thread(self.notify, f"#{n} : {err}", severity="error")
         self.call_from_thread(self.rebuild)
 
-    def action_add(self) -> None:
+    def action_add(self, start: str = "") -> None:
         """a: a new card in the column you're in — « À trier » (Pending), or
         « À faire » / « En cours » / « Fait » in the section of the selected
         card (asked when the column is empty and there are several)."""
@@ -864,8 +893,8 @@ class KanbanApp(App):
                 return
             write(text, sec)
         where = dict(self.board.columns)[col] + (f" · {sec}" if sec else "")
-        self.push_screen(Ask(f"Nouvelle carte (dans « {where} »)", placeholder="texte… (#12 pour une issue, @v1 pour un tag)",
-                             tags=list(self.board.tag_counts())), asked)
+        self.push_screen(Ask(f"Nouvelle carte (dans « {where} »)", start, placeholder="texte… (#12 pour une issue, @v1 pour un tag)",
+                             tags=list(self.board.tag_counts()), select=not start), asked)
 
     def action_edit(self) -> None:
         c = self.current()
@@ -1346,6 +1375,32 @@ def find_file(start: str) -> str | None:
     return None
 
 
+NEW_FILE = """## Règles
+- agents: claude, toi
+- unit: 1 min
+
+## Tags
+| tag | description | couleur |
+|---|---|---|
+
+## Idées
+
+## Correction
+
+## Plan
+
+## Pending
+"""
+
+
+def new_file(folder: str) -> str:
+    """An idee.md with the usual sections, for a folder that has no idea file (#31)."""
+    path = os.path.join(folder, "idee.md")
+    with open(path, "x", encoding="utf-8") as f:
+        f.write(NEW_FILE)
+    return path
+
+
 def main(argv: list[str] | None = None) -> None:
     ap = argparse.ArgumentParser(prog="kanban", description="Un fichier Markdown d'idées en Kanban interactif dans le terminal.")
     ap.add_argument("file", nargs="?", help="fichier Markdown, ou dossier où le chercher (par défaut : idee.md, ideas.md, TODO.md… du dossier courant)")
@@ -1356,7 +1411,11 @@ def main(argv: list[str] | None = None) -> None:
     a = ap.parse_args(argv)
     path = os.path.expanduser(a.file) if a.file else os.getcwd()
     if os.path.isdir(path):  # kanban ~/Documents/projet : its idee.md, TODO.md…
-        path = find_file(path)
+        folder = path
+        path = find_file(folder)
+        if path is None:      # none: an idee.md to start with
+            path = new_file(folder)
+            print(f"kanban : {path} créé")
     if not path or not os.path.exists(path):
         sys.exit("kanban : aucun fichier trouvé (idee.md, ideas.md, TODO.md…). Donne son chemin : kanban chemin/vers/idees.md ou kanban chemin/vers/dossier")
     auto = a.theme == "auto"

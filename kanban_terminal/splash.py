@@ -1,5 +1,6 @@
-"""The welcome (#29, #30): played in the board's place, inside the interface
-(the bar and the keys stay), in pure ASCII.
+"""The welcome (#29, #30, #36): played over the board, already shown and
+usable (a key or a click ends it), in pure ASCII; between its characters
+the board stays visible.
 
   1. « KANBAN » made of random characters (letters, punctuation) that
      flicker, then settle one by one; « t e r m i n a l » decodes below.
@@ -8,8 +9,13 @@
   3. They go back into the title,
   4. which explodes: every character flies off, in every direction.
 
-The animation is computed in advance (frames(width, height, seed) → a list
-of Rich Texts), so it can be tested without a terminal.
+Colours: the title settles in one solid colour, and the characters flash
+in the board's own colours while they flicker (the section colours).
+
+The animation is computed in advance: frames(width, height, colors, seed)
+→ for each frame, the runs of characters to draw, (x, y, Text) — the app
+puts one small widget on each run (KanbanApp.play_splash); plain() shows a
+frame as text, for the tests.
 """
 from __future__ import annotations
 
@@ -33,11 +39,13 @@ BIG = {"k": ["X...X", "X..X.", "XXX..", "X..X.", "X...X"],
 SMALL = {"k": ["X..X", "XXX.", "X..X"], "a": [".XX.", "XXXX", "X..X"],
          "n": ["X..X", "XX.X", "X.XX"], "b": ["XXX.", "XXXX", "XXX."]}
 
-DECODE = 16      # frames for the title to settle
-FLY = 12         # « by coda » coming out of the title
-HOLD = 14        # all still
-BACK = 9         # « by coda » going back in
-BOOM = 26        # the explosion
+DECODE = 12      # frames for the title to settle
+FLY = 10         # « by coda » coming out of the title
+HOLD = 10        # all still
+BACK = 7         # « by coda » going back in
+BOOM = 24        # the explosion
+
+Run = tuple[int, int, Text]   # x, y, the characters (side by side)
 
 
 class P:
@@ -68,11 +76,25 @@ def layout(width: int, height: int) -> tuple[dict, int, int, int] | None:
     return None
 
 
-def frames(width: int = 80, height: int = 20, seed: int | None = None) -> list[Text]:
+def plain(frame: list[Run], width: int, height: int) -> str:
+    """A frame as text (spaces where the board shows through)."""
+    grid = [[" "] * width for _ in range(height)]
+    for x, y, t in frame:
+        for i, ch in enumerate(t.plain):
+            if 0 <= x + i < width and 0 <= y < height:
+                grid[y][x + i] = ch
+    return "\n".join("".join(r).rstrip() for r in grid)
+
+
+def frames(width: int = 80, height: int = 20, colors: list[str] | None = None,
+           seed: int | None = None) -> list[list[Run]]:
     rnd = random.Random(seed)
+    flash = colors or COLORS          # the board's colours, while flickering
+    solid = flash[0]                  # the title, once settled
     lay = layout(width, height)
     if lay is None:
-        return [Text.assemble(("kanban", f"bold {COLORS[0]}"), ("-terminal", "bold"), ("  by coda", f"{MUTED} italic"))] * 30
+        line = Text.assemble(("kanban", f"bold {solid}"), ("-terminal", "bold"), ("  by coda", "italic"))
+        return [[(max(0, (width - line.cell_len) // 2), height // 2, line)]] * 30
     font, x0, y0, w = lay
     rows = len(font["k"])
 
@@ -83,7 +105,7 @@ def frames(width: int = 80, height: int = 20, seed: int | None = None) -> list[T
         for r, line in enumerate(font[c]):
             for dx, bit in enumerate(line):
                 if bit == "X":
-                    title.append(P(x + dx, y0 + r, rnd.choice(HEAVY), COLORS[i], rnd.randint(3, DECODE - 2)))
+                    title.append(P(x + dx, y0 + r, rnd.choice(HEAVY), f"bold {solid}", rnd.randint(3, DECODE - 2)))
         x += len(font[c][0]) + 2
     sub_y, by_y = y0 + rows + 1, y0 + rows + 3
     sx = x0 + (w - len(SUBTITLE)) // 2
@@ -93,31 +115,26 @@ def frames(width: int = 80, height: int = 20, seed: int | None = None) -> list[T
     # « by coda »: six characters of the title, spread along it
     srcs = [title[int((k + 0.5) * len(title) / len(slots))] for k in range(len(slots))]
 
-    out: list[Text] = []
+    out: list[list[Run]] = []
 
-    def draw(ps: list[P], f: int) -> Text:
+    def draw(ps: list[P], f: int) -> list[Run]:
+        """The characters, joined in runs of neighbours on a line."""
         grid: dict[tuple[int, int], tuple[str, str]] = {}
         for p in ps:
             cx, cy = round(p.x), round(p.y)
             if 0 <= cx < width and 0 <= cy < height:
-                ch = p.ch if f >= p.settle else rnd.choice(CHARSET)
-                grid[(cx, cy)] = (ch, p.color if f >= p.settle else MUTED)
-        t = Text(no_wrap=True, overflow="crop")
-        for y in range(height):
-            line = Text()
-            run, style = "", None
-            for x in range(width):
-                ch, st = grid.get((x, y), (" ", ""))
-                if st != style and run:
-                    line.append(run, style=style or "")
-                    run = ""
-                run, style = run + ch, st
-            line.append(run, style=style or "")
-            line.rstrip()
-            t.append_text(line)
-            if y < height - 1:
-                t.append("\n")
-        return t
+                if f >= p.settle:
+                    grid[(cx, cy)] = (p.ch, p.color)
+                else:   # flickering: any character, in one of the board's colours
+                    grid[(cx, cy)] = (rnd.choice(CHARSET), rnd.choice(flash))
+        runs: list[Run] = []
+        for (x, y) in sorted(grid, key=lambda k: (k[1], k[0])):
+            ch, st = grid[(x, y)]
+            if runs and runs[-1][1] == y and runs[-1][0] + runs[-1][2].cell_len == x:
+                runs[-1][2].append(ch, style=st)
+            else:
+                runs.append((x, y, Text(ch, style=st)))
+        return runs
 
     # 1. decode: a character appears, flickers, then settles
     for f in range(DECODE + 2):
@@ -161,7 +178,7 @@ def frames(width: int = 80, height: int = 20, seed: int | None = None) -> list[T
             p.vy += 0.12
             p.vx *= 0.97
             if f > BOOM // 2:
-                p.color = MUTED
+                p.color = MUTED   # fading as they go
             p.settle = 0 if rnd.random() < 0.6 else 10 ** 6   # they keep changing as they fly
         live = [p for p in base if 0 <= p.x < width and 0 <= p.y < height]
         out.append(draw(live, DECODE + 2))

@@ -24,14 +24,18 @@ Pour les issues GitHub (touches **o i c g**), installer aussi [`gh`](https://cli
 ## Utilisation
 
 ```sh
-kanban                 # cherche idee.md, ideas.md, TODO.md… dans le dossier courant
+kanban                 # cherche idee.md, ideas.md, TODO.md… dans le dossier courant (aucun : crée idee.md)
 kanban chemin/idees.md
 kanban --repo propriétaire/nom   # si le dépôt GitHub n'est pas celui du git du fichier
 kanban --theme light             # ou dark ; auto par défaut (aussi : KANBAN_THEME=light)
 kanban --no-splash               # sans l'animation d'accueil (aussi : KANBAN_NO_SPLASH=1)
 ```
 
-**Accueil** : au lancement, à la place du tableau (la barre et les touches restent), « KANBAN » se forme en pur ASCII — des caractères au hasard (lettres, ponctuation) qui clignotent puis se fixent —, « terminal » se décode dessous, six caractères quittent le titre pour devenir « by coda », y retournent, puis le titre explose : les caractères s'envolent dans tous les sens et le tableau apparaît. Environ trois secondes ; une touche ou un clic passe directement au tableau (la touche ne fait rien d'autre). Le titre prend la taille qui tient dans le panneau, sinon une ligne.
+**Accueil** : au lancement, par-dessus le tableau déjà affiché et utilisable, « KANBAN » se forme en pur ASCII — des caractères au hasard (lettres, ponctuation) qui clignotent dans les couleurs du tableau (celles de ses sections), puis se fixent d'une couleur unie —, « terminal » se décode dessous, six caractères quittent le titre pour devenir « by coda », y retournent, puis le titre explose : les caractères s'envolent dans tous les sens, au-dessus des cartes. Entre les caractères, le tableau reste visible. Environ 2,5 secondes ; la première touche ou le premier clic l'arrête et fait son travail habituel. Le titre prend la taille qui tient dans le terminal, sinon une ligne.
+
+**Versions** : en haut à droite, celle du projet du fichier — une ligne `- version: 1.2` dans les Règles, sinon celle de `pyproject.toml`, `package.json` ou `Cargo.toml` du dossier, sinon le dernier tag git ; en bas à droite, celle de kanban-terminal (`KT v0.1.0`).
+
+**Sans fichier d'idées** : `kanban` dans un dossier qui n'en a pas crée `idee.md`, avec les sections habituelles (Règles, Tags, Idées, Correction, Plan, Pending).
 
 **Clair ou sombre** : comme le terminal autour. Au démarrage, le tableau demande au terminal sa couleur de fond ; sinon il lit le thème de VS Code (`workbench.colorTheme`, ou le thème jour / nuit si `window.autoDetectColorScheme` est activé), sinon l'apparence du système. Il suit ensuite les changements (VS Code ou macOS qui passent en mode nuit) toutes les 3 s. **T** bascule à la main.
 
@@ -44,6 +48,7 @@ Dans VS Code, ouvre un terminal dans le panneau du bas (⌃`), lance `kanban`, p
 | ← → ↑ ↓ (ou h j k l), clic | se déplacer, un clic sélectionne ; **Entrée** (seulement) : détail de la carte (notes, issues). Dedans, les flèches passent d'une carte à l'autre, les touches du tableau marchent (**e**, **⇧←→**, **1-4**, **o**, **x**…) et le détail suit la carte ; un clic sur une autre carte montre la sienne, ailleurs le ferme |
 | **⇧← ⇧→** (ou **⌥← ⌥→**, `<` `>`), **1 2 3 4** | déplacer la carte : À trier / À faire / En cours / Fait (colonnes libres : **1** à **9**, la n-ième) |
 | **⌥↑ ⌥↓** (ou **⇧↑ ⇧↓**) | monter / descendre la carte dans sa liste (et dans le fichier, dans sa section) : en haut, la plus prioritaire |
+| **@** | ajouter une carte en commençant par ses tags : comme **a**, le champ s'ouvre avec `@` déjà tapé (Tab complète le tag) |
 | **a** | ajouter une carte dans la colonne où l'on est : « À trier », ou « À faire » / « En cours » / « Fait » dans la section de la carte choisie (la première si la colonne est vide) |
 | **e** / **E** | modifier le texte (dans le champ, ↑↓ vont au début / à la fin ; un texte long s'affiche en entier dessous, sur plusieurs lignes) / ouvrir le fichier à la ligne dans VS Code (`code -g`) ou `$EDITOR` |
 | **o** · **i** · **c** · **g** | GitHub : ouvrir l'issue · créer l'issue de la carte (milestone d'après son tag) · fermer / rouvrir · actualiser |
@@ -59,6 +64,8 @@ En sortant une carte de « À trier », rien n'est demandé : elle va dans la se
 **x** lance [Claude Code](https://claude.com/claude-code) sur la carte choisie : le tableau s'efface, `claude` s'ouvre dans le même terminal, dans le dossier du fichier, avec le texte de la carte (et ses notes) comme première demande. **X** lui demande de traiter toute la boîte « À trier » (« exécute Pending »). Quand tu quittes Claude (`/exit` ou ⌃D deux fois), le tableau revient, rechargé avec ce que Claude a changé dans le fichier. Autre commande : `KANBAN_CLAUDE="claude --model opus" kanban`.
 
 **Pour que Claude s'en serve** : [docs/pour-claude.md](docs/pour-claude.md) dit à Claude comment tenir le fichier (modifications ciblées seulement, Pending → Idées, issues) et y écrire le plan de chaque demande pour le Gantt. Dans le `CLAUDE.md` d'un projet : `@~/Documents/kanban-terminal/docs/pour-claude.md`.
+
+**Le skill Claude Code** : [skills/kanban-terminal/SKILL.md](skills/kanban-terminal/SKILL.md) apprend à Claude, dans n'importe quel projet, à se servir de kanban-terminal : traiter le Pending (« continue with the pending »), écrire le plan sur le Gantt et le faire avancer, une issue par changement, installer kanban-tidy. Pour l'installer (une fois) : `ln -s ~/Documents/kanban-terminal/skills/kanban-terminal ~/.claude/skills/kanban-terminal`.
 
 ### Vue Gantt (G)
 
