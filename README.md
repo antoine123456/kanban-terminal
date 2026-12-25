@@ -31,7 +31,7 @@ kanban --theme light             # ou dark ; auto par défaut (aussi : KANBAN_TH
 kanban --no-splash               # sans l'animation d'accueil (aussi : KANBAN_NO_SPLASH=1)
 ```
 
-**Accueil** : au lancement, « kanban » se dessine en ASCII art, puis « terminal » et « by coda », environ deux secondes ; une touche ou un clic passe directement au tableau (la touche ne fait rien d'autre).
+**Accueil** : au lancement, à la place du tableau (la barre et les touches restent), « KANBAN » se forme en pur ASCII — des caractères au hasard (lettres, ponctuation) qui clignotent puis se fixent —, « terminal » se décode dessous, six caractères quittent le titre pour devenir « by coda », y retournent, puis le titre explose : les caractères s'envolent dans tous les sens et le tableau apparaît. Environ trois secondes ; une touche ou un clic passe directement au tableau (la touche ne fait rien d'autre). Le titre prend la taille qui tient dans le panneau, sinon une ligne.
 
 **Clair ou sombre** : comme le terminal autour. Au démarrage, le tableau demande au terminal sa couleur de fond ; sinon il lit le thème de VS Code (`workbench.colorTheme`, ou le thème jour / nuit si `window.autoDetectColorScheme` est activé), sinon l'apparence du système. Il suit ensuite les changements (VS Code ou macOS qui passent en mode nuit) toutes les 3 s. **T** bascule à la main.
 

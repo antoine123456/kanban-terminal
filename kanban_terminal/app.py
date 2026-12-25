@@ -24,6 +24,7 @@ from textual.widgets.option_list import Option
 
 from . import gantt as gt
 from . import junit
+from . import splash as sp
 from . import theme as th
 from .gh import GitHub, milestone_tag, tag_milestone
 from .model import STAR, TAG, Board, Card, is_inbox, recent_first
@@ -328,80 +329,35 @@ class Detail(ModalScreen[None]):
         self.dismiss(None)
 
 
-# ── Welcome (#29): the name in ASCII art, then the board ──
-# A 3-row block font (it fits VS Code's bottom panel), one colour a letter.
-FONT = {"k": ["█  █", "█▄▀ ", "█ ▀▄"], "a": ["▄▀▀▄", "█▄▄█", "█  █"],
-        "n": ["█▄ █", "█ ▀█", "█  █"], "b": ["█▀▀▄", "█▀▀▄", "█▄▄▀"]}
-TITLE_COLORS = ["#4f8ff7", "#6f86f0", "#8f7de9", "#af74e2", "#c678dd", "#e06c75"]
-SUBTITLE, BYLINE = "t e r m i n a l", "by coda"
-STEP = 2   # title columns shown a frame
+class SplashView(Static, can_focus=True):
+    """The welcome (splash.py), played in the board's place: the bar and the
+    keys stay. Any key or a click ends it, and does nothing else."""
 
+    FPS = 0.04
 
-def splash_frames(width: int = 80, height: int = 24) -> list[Text]:
-    """The animation, frame by frame: « kanban » drawn from the left, two
-    columns a frame, « terminal » typed a letter a frame, « by coda » coming
-    up from grey, then a short hold. Too small a panel: one line."""
-    word = "kanban"
-    rows = ["  ".join(FONT[ch][r] for ch in word) for r in range(3)]
-    w = len(rows[0])
-    if width < w + 2 or height < 7:
-        line = Text.assemble(("kanban", f"bold {TITLE_COLORS[0]}"), ("-terminal", "bold"), ("  by coda", f"{MUTED} italic"))
-        return [line] * 25
-
-    def draw(cols: int, sub: int, by: str | None) -> Text:
-        t = Text(justify="center")
-        for r in range(3):
-            x = 0
-            for i, ch in enumerate(word):
-                glyph = FONT[ch][r][:max(0, cols - x)]
-                t.append(glyph, style=f"bold {TITLE_COLORS[i]}")
-                x += 4
-                if i < len(word) - 1:
-                    t.append("  "[:max(0, cols - x)])
-                    x += 2
-            t.append(" " * (w - min(cols, w)) + "\n")   # the line keeps its width: centred, it doesn't move
-        t.append("\n" + SUBTITLE[:sub].ljust(len(SUBTITLE)).center(w) + "\n", style="bold")
-        t.append("\n" + (BYLINE if by else "").center(w), style=by or "")
-        return t
-
-    frames = [draw(c, 0, None) for c in range(0, w + STEP, STEP)]
-    frames += [draw(w, n, None) for n in range(1, len(SUBTITLE) + 1)]
-    frames += [draw(w, len(SUBTITLE), st) for st in (f"{MUTED} italic", f"{MUTED} italic", "italic", "bold italic")]
-    return frames + [frames[-1]] * 18   # the hold
-
-
-class Splash(ModalScreen[None]):
-    """The welcome, at start (kanban --no-splash, KANBAN_NO_SPLASH=1: none):
-    any key or a click goes straight to the board."""
-    DEFAULT_CSS = """
-    Splash { align: center middle; background: $background; }
-    Splash > Static { width: 100%; content-align: center middle; height: auto; }
-    """
-    FPS = 0.035
-
-    def compose(self) -> ComposeResult:
-        yield Static(id="splash-art")
-
-    def on_mount(self) -> None:
-        self.frames = splash_frames(self.app.size.width, self.app.size.height)
+    def play(self) -> None:
+        self.frames = sp.frames(self.size.width, self.size.height)
         self.n = 0
+        self.focus()
         self.tick()
         self.timer = self.set_interval(self.FPS, self.tick)
 
     def tick(self) -> None:
         if self.n >= len(self.frames):
             self.timer.stop()
-            self.dismiss(None)
+            self.app.end_splash()
             return
-        self.query_one("#splash-art", Static).update(self.frames[self.n])
+        self.update(self.frames[self.n])
         self.n += 1
 
     def on_key(self, e: events.Key) -> None:
         e.stop()
+        e.prevent_default()
         self.n = len(self.frames)
         self.tick()
 
-    def on_click(self) -> None:
+    def on_click(self, e: events.Click) -> None:
+        e.stop()
         self.n = len(self.frames)
         self.tick()
 
@@ -438,6 +394,9 @@ class KanbanApp(App):
     .col OptionList { height: 1fr; border: none; padding: 0; background: transparent; scrollbar-size-vertical: 1; }
     .col OptionList:focus { border: none; }
     #gantt { height: 1fr; padding: 0 1; display: none; overflow-y: auto; }
+    #splash { height: 1fr; display: none; }
+    .splash-view #splash { display: block; }
+    .splash-view #board, .splash-view #detail { display: none; }
     .gantt-view #gantt { display: block; }
     .gantt-view #board, .gantt-view #detail { display: none; }
     #tests { height: 1fr; display: none; padding: 0 1; }
@@ -488,7 +447,7 @@ class KanbanApp(App):
     def __init__(self, path: str, repo: str | None = None, mode: str = th.DARK, follow: bool = True,
                  splash: bool = False):
         super().__init__()
-        self.splash = splash      # the welcome animation first (Splash)
+        self.splash = splash      # the welcome animation first (SplashView)
         self.mode = mode          # light / dark, like the editor around (theme.py)
         self.follow = follow      # keep following VS Code / the OS when they change
         self._sys_mode: str | None = None
@@ -511,6 +470,7 @@ class KanbanApp(App):
     # ── layout ──
     def compose(self) -> ComposeResult:
         yield Static(id="bar")
+        yield SplashView(id="splash")
         with Horizontal(id="board"):
             for key, name in self.board.columns:   # the four, or « - columns: » (free)
                 with Vertical(classes="col", id=f"col-{key}"):
@@ -541,8 +501,13 @@ class KanbanApp(App):
         self.set_interval(1.0, self.watch_file)
         self.set_interval(5.0, self.draw_gantt)   # the red line follows the clock
         self.load_issues()
-        if self.splash:
-            self.push_screen(Splash())
+        if self.splash:   # the welcome in the board's place, then the board
+            self.screen.set_class(True, "splash-view")
+            self.call_after_refresh(self.query_one(SplashView).play)
+
+    def end_splash(self) -> None:
+        self.screen.set_class(False, "splash-view")
+        self.query_one(f"#list-{self.board.first_key}", OptionList).focus()
 
     # ── light / dark ──
     def apply_mode(self) -> None:
