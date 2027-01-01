@@ -19,10 +19,11 @@ from textual.binding import Binding
 from textual.containers import Horizontal, Vertical
 from textual.screen import ModalScreen
 from textual.suggester import Suggester
-from textual.widgets import Footer, Input, Label, OptionList, Static
+from textual.widgets import Button, Footer, Input, Label, OptionList, Select, Static
 from textual.widgets.option_list import Option
 
 from . import gantt as gt
+from . import autotag as at
 from . import junit
 from . import splash as sp
 from . import version as ver
@@ -42,7 +43,7 @@ class CardList(OptionList):
 
     async def _on_click(self, event: events.Click) -> None:
         event.prevent_default()
-        if event.chain >= 2:   # a double click: the app zooms
+        if event.chain >= 2:   # a double / triple click: the app edits, adds or zooms
             return
         i = event.style.meta.get("option")
         if i is not None:
@@ -159,14 +160,19 @@ class LineInput(Input):
 
 
 class Ask(ModalScreen[str | None]):
-    """One line of text (add, edit, search); with tags, @ completes them."""
-    BINDINGS = [Binding("escape", "cancel", "Annuler"), Binding("tab", "complete", show=False, priority=True)]
+    """One line of text (add, edit, search); with tags, @ completes them, and
+    under the field a menu of the tags and an « auto tag » button (#40). A
+    click outside the box closes it, keeping what is written (#41)."""
+    BINDINGS = [Binding("escape", "cancel", "Annuler"), Binding("tab", "complete", show=False, priority=True),
+                Binding("ctrl+t", "autotag", "auto tag", show=False)]
 
     def __init__(self, title: str, value: str = "", placeholder: str = "", tags: list[str] | None = None,
-                 select: bool = True):
+                 select: bool = True, autotag=None, info: dict[str, str] | None = None):
         super().__init__()
         self.title_, self.value, self.placeholder, self.tags = title, value, placeholder, tags
         self.select = select   # False: the value is a start (« @ »), typing goes after it
+        self.autotag = autotag  # text → the tags to add (autotag.suggest), None: no button
+        self.info = info or {}  # tag → description, in the menu
 
     def compose(self) -> ComposeResult:
         with Vertical(classes="dialog"):
@@ -174,7 +180,14 @@ class Ask(ModalScreen[str | None]):
             yield LineInput(value=self.value, placeholder=self.placeholder,
                             suggester=TagSuggester(self.tags) if self.tags else None, select_on_focus=self.select)
             yield Static(id="ask-full")   # the whole text, on several lines, when it doesn't fit
-            hint = "Entrée pour valider · Échap pour annuler · ↑↓ début / fin"
+            if self.tags:
+                with Horizontal(id="ask-tags"):
+                    yield Select([(Text.assemble((f"@{t}", f"bold {tag_color(t)}"), (f"  {self.info.get(t, '')}", MUTED)), t)
+                                  for t in self.tags],
+                                 prompt="@ un tag…", compact=True, id="tag-menu")
+                    if self.autotag:
+                        yield Button("auto tag", compact=True, id="autotag")
+            hint = "Entrée pour valider · Échap pour annuler · clic dehors : fermer en gardant le texte · ↑↓ début / fin" + (" · ⌃T auto tag" if self.autotag else "")
             if self.tags:
                 hint += " · *v1 : le jalon (la carte va dans « ## v1 », groupe de son tag) · @ puis Tab : tag (les plus utilisés d'abord : " + " ".join("@" + t for t in self.tags[:5]) + ")"
             yield Label(hint, classes="dlg-hint")
@@ -191,10 +204,45 @@ class Ask(ModalScreen[str | None]):
         full.update(Text(inp.value, style=MUTED) if too_long else "")
 
     def action_complete(self) -> None:
+        """Tab: the suggested tag when there is one, else the next widget (the menu, the button)."""
         inp = self.query_one(Input)
-        if inp._suggestion and len(inp._suggestion) > len(inp.value):
+        if self.focused is inp and inp._suggestion and len(inp._suggestion) > len(inp.value):
             inp.value = inp._suggestion + " "
             inp.cursor_position = len(inp.value)
+        else:
+            self.focus_next()
+
+    def add_tags(self, tags: list[str]) -> None:
+        """Each tag at the end of the text, unless it's there already; back to the field."""
+        inp = self.query_one(LineInput)
+        text = inp.value.rstrip()
+        for t in tags:
+            if t not in re.findall(r"(?<!\S)@([\w-]+)", text):
+                text = f"{text} @{t}".strip()
+        inp.value = text + " "
+        inp.focus()
+        inp.cursor_position = len(inp.value)
+
+    @on(Select.Changed, "#tag-menu")
+    def picked(self, e: Select.Changed) -> None:
+        if isinstance(e.value, str):   # not the blank one (clear() below sends it too)
+            self.add_tags([e.value])
+            e.select.clear()
+
+    @on(Button.Pressed, "#autotag")
+    def action_autotag(self) -> None:
+        if not self.autotag:
+            return
+        tags = self.autotag(self.query_one(LineInput).value)
+        if tags:
+            self.add_tags(tags)
+        else:
+            self.notify("Pas de tag à proposer : aucune carte qui ressemble à celle-ci", timeout=3)
+
+    def on_click(self, e: events.Click) -> None:
+        """Outside the box: closed, with what is written (like Entrée)."""
+        if e.widget is self:
+            self.dismiss(self.query_one(LineInput).value)
 
     @on(Input.Submitted)
     def done(self, e: Input.Submitted) -> None:
@@ -340,7 +388,9 @@ HELP = """[b]Se déplacer[/b]  ←→ colonne · ↑↓ carte · clic : sélecti
 [b]Tags[/b]  @volet1, @v2… colorent la barre de gauche · les autres s'écrivent en gras, en couleur, avant le texte · leur sens : « - @tag: description » dans Règles, ou le tableau « ## Tags » (montré par t et Entrée) · leur couleur : 3e case du tableau, « | @ui | l'interface | magenta | » (un nom, en français aussi, ou #hex) — un jalon @v1 colore aussi sa section « ## v1 »
 [b]Colonnes libres[/b]  « - columns: Lire, En cours, Archivé » dans Règles : ces colonnes à la place des quatre · la colonne d'une carte = sa marque « - [Lire] … » ([X] la dernière, sinon la première) · ⇧←→ et 1-9 la changent · f cache la dernière
 [b]Filtres[/b]  / chercher · t choisir le tag (par groupes : jalons, type, thèmes) · s section · f cacher « Fait » · w texte complet · Échap tout effacer
-[b]Plein écran[/b]  double clic sur une colonne (ou z) : elle seule, sur toute la largeur · ←→ la colonne voisine · Échap (ou re-double clic) : les quatre
+[b]Souris[/b]  double clic sur une carte : la modifier · ailleurs dans une colonne : y ajouter une carte · triple clic : la colonne en plein écran
+[b]Champ d'ajout / modification[/b]  « @ un tag… » : le menu des tags · auto tag (⌃T) : les tags des cartes qui ressemblent · Tab : suivant · clic dehors : fermer en gardant le texte
+[b]Plein écran[/b]  triple clic sur une colonne (ou z) : elle seule, sur toute la largeur · ←→ la colonne voisine · Échap (ou re-triple clic) : les quatre
 [b]Gantt[/b]  G : le Gantt par tâche, v : par agent / par tâche, G ou Échap : retour au tableau · notes « gantt: a-b », lignes agents: / unit: / start: dans Règles · ligne rouge = avancement (cartes cochées, notes « at: 60% »), ┊ = horloge · ↑↓ (j k) ou un clic : éclaire une ligne d'un bout à l'autre
 [b]Tests[/b]  U : la barre verte / rouge façon JUnit (pytest, unittest, Maven, Gradle) · r lancer / relancer · ↑↓ un test → sa trace · Entrée ou clic sur un échec : son fichier à la ligne dans VS Code · U ou Échap : retour au tableau · commande : tests
 [b]Accueil[/b]  l'animation au lancement, par-dessus le tableau déjà utilisable : la première touche ou le premier clic l'arrête (et fait son travail) · kanban --no-splash (ou KANBAN_NO_SPLASH=1) : sans
@@ -390,6 +440,9 @@ class KanbanApp(App):
     .dialog { width: 70%; max-width: 100; height: auto; max-height: 90%; border: round $accent; background: $surface; padding: 0 1; }
     .dialog.wide { width: 90%; max-width: 140; }
     .dialog OptionList { height: auto; max-height: 12; border: none; }
+    #ask-tags { height: auto; margin-top: 1; }
+    #tag-menu { width: 1fr; }
+    #autotag { margin-left: 2; }
     .dlg-title { text-style: bold; padding: 0 0 1 0; }
     .dlg-hint { color: $muted; }
     #ask-full { height: auto; padding: 0 1 1 1; }
@@ -438,7 +491,7 @@ class KanbanApp(App):
         self.hide_done = False
         self.wrap = False
         self.shown: dict[str, list[Card]] = {}
-        self.zoomed: str | None = None     # the column shown full screen (double click, z)
+        self.zoomed: str | None = None     # the column shown full screen (triple click, z)
         self._esc = None                   # Échap held a moment (see alt_arrow)
         self.gantt_by: str | None = None   # None: the board · "agent" / "task": the Gantt view
         self.gantt_row: int | None = None  # the Gantt row lit up (↑↓ or a click), None: none
@@ -896,7 +949,12 @@ class KanbanApp(App):
             write(text, sec)
         where = dict(self.board.columns)[col] + (f" · {sec}" if sec else "")
         self.push_screen(Ask(f"Nouvelle carte (dans « {where} »)", start, placeholder="texte… (#12 pour une issue, @v1 pour un tag)",
-                             tags=list(self.board.tag_counts()), select=not start), asked)
+                             tags=list(self.board.tag_counts()), select=not start,
+                             autotag=self.auto_tags, info=self.tag_info()), asked)
+
+    def auto_tags(self, text: str) -> list[str]:
+        """« auto tag »: the tags of the file's cards that look like this text (autotag.py)."""
+        return at.suggest(text, self.board.cards)
 
     def action_edit(self) -> None:
         c = self.current()
@@ -908,7 +966,8 @@ class KanbanApp(App):
             if text and text.strip() and text.strip() != full:
                 if self.guard(self.board.set_text, c, text):
                     self.rebuild()
-        self.push_screen(Ask("Modifier la carte", full, tags=list(self.board.tag_counts())), done)
+        self.push_screen(Ask("Modifier la carte", full, tags=list(self.board.tag_counts()),
+                             autotag=self.auto_tags, info=self.tag_info()), done)
 
     def action_editor(self) -> None:
         c = self.current()
@@ -1084,15 +1143,28 @@ class KanbanApp(App):
         """z: the column full screen, and back."""
         self.zoom(None if self.zoomed else self.focused_col())
 
+    _double = None   # a double click waiting: a third one makes it a triple
+
     def on_click(self, e: events.Click) -> None:
-        """A double click on a column shows it full screen (again: the four).
-        In the Gantt, a click on a row lights it up; on the lit one, puts it out."""
+        """On the board: a double click on a card edits it, on the rest of a
+        column adds a card there; a triple click shows the column full screen
+        (again: all of them). The double waits the click-chain time, in case a
+        third click comes. In the Gantt, a click on a row lights it up; on the
+        lit one, puts it out."""
         if not self.gantt_by:
-            if e.chain == 2 and not self.test_view and e.widget:
+            if e.chain >= 2 and not self.test_view and e.widget:
                 col = next((w.id[4:] for w in e.widget.ancestors_with_self if (w.id or "").startswith("col-")), None)
-                if col:
+                if not col:
+                    return
+                if self._double:
+                    self._double.stop()
+                    self._double = None
+                ol = self.query_one(f"#list-{col}", OptionList)
+                if e.chain == 2:
+                    opt = e.style.meta.get("option") if e.widget is ol else None
+                    self._double = self.set_timer(self.CLICK_CHAIN_TIME_THRESHOLD, lambda: self.double_click(col, opt))
+                else:
                     self.zoom(None if self.zoomed else col)
-                    ol = self.query_one(f"#list-{col}", OptionList)
                     ol.screen.set_focus(ol)
             return
         w = self.query_one("#gantt", Static)
@@ -1104,6 +1176,17 @@ class KanbanApp(App):
         if 0 <= row < n:
             self.gantt_row = None if row == self.gantt_row else row
             self.draw_gantt()
+
+    def double_click(self, col: str, option: int | None) -> None:
+        """The double click, once no third click came: a card → e, elsewhere in the column → a."""
+        self._double = None
+        ol = self.query_one(f"#list-{col}", OptionList)
+        ol.screen.set_focus(ol)
+        if option is not None and option < ol.option_count:
+            ol.highlighted = option
+            self.action_edit()
+        else:
+            self.action_add()
 
     def action_back(self) -> None:
         """Échap: from the Gantt or the test view, back to the board; from a

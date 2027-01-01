@@ -48,12 +48,14 @@ Dans VS Code, ouvre un terminal dans le panneau du bas (⌃`), lance `kanban`, p
 | ← → ↑ ↓ (ou h j k l), clic | se déplacer, un clic sélectionne ; **Entrée** (seulement) : détail de la carte (notes, issues). Dedans, les flèches passent d'une carte à l'autre, les touches du tableau marchent (**e**, **⇧←→**, **1-4**, **o**, **x**…) et le détail suit la carte ; un clic sur une autre carte montre la sienne, ailleurs le ferme |
 | **⇧← ⇧→** (ou **⌥← ⌥→**, `<` `>`), **1 2 3 4** | déplacer la carte : À trier / À faire / En cours / Fait (colonnes libres : **1** à **9**, la n-ième) |
 | **⌥↑ ⌥↓** (ou **⇧↑ ⇧↓**) | monter / descendre la carte dans sa liste (et dans le fichier, dans sa section) : en haut, la plus prioritaire |
+| champ d'ajout / modification | sous le texte, **@ un tag…** : le menu des tags (les plus utilisés d'abord, avec leur description), le choisi s'ajoute à la fin ; **auto tag** (ou **⌃T**) ajoute les tags des cartes du fichier qui ressemblent à celle-ci (mêmes mots) ; **Tab** passe de l'un à l'autre quand il n'y a pas de tag à compléter ; un clic en dehors ferme le champ en gardant le texte (comme **Entrée**) |
 | **@** | ajouter une carte en commençant par ses tags : comme **a**, le champ s'ouvre avec `@` déjà tapé (Tab complète le tag) |
 | **a** | ajouter une carte dans la colonne où l'on est : « À trier », ou « À faire » / « En cours » / « Fait » dans la section de la carte choisie (la première si la colonne est vide) |
 | **e** / **E** | modifier le texte (dans le champ, ↑↓ vont au début / à la fin ; un texte long s'affiche en entier dessous, sur plusieurs lignes) / ouvrir le fichier à la ligne dans VS Code (`code -g`) ou `$EDITOR` |
 | **o** · **i** · **c** · **g** | GitHub : ouvrir l'issue · créer l'issue de la carte (milestone d'après son tag) · fermer / rouvrir · actualiser |
 | **/** · **t** · **s** · **f** · **w** | chercher · filtrer par tag (@v1…) · par section · cacher « Fait » · texte complet sur plusieurs lignes |
-| double clic sur une colonne, **z** | la colonne seule, en plein écran ; ←→ passent à la voisine ; **Échap** (ou un autre double clic) revient aux quatre |
+| double clic | sur une carte : la modifier (comme **e**) ; ailleurs dans une colonne : ajouter une carte dans cette colonne (comme **a**) |
+| triple clic sur une colonne, **z** | la colonne seule, en plein écran ; ←→ passent à la voisine ; **Échap** (ou un autre triple clic) revient aux quatre |
 | **x** · **X** | Claude Code : traiter la carte choisie · traiter toute la boîte « À trier » (voir plus bas) |
 | **Échap** · **r** · **T** · **?** · **q** | effacer les filtres (dans le Gantt ou les tests : retour au tableau) · recharger · clair / sombre · aide · quitter |
 

@@ -253,7 +253,7 @@ class ClickTest(unittest.TestCase):
 
 
 class ZoomTest(unittest.TestCase):
-    def test_double_click_full_screen(self):
+    def test_triple_click_full_screen(self):
         from kanban_terminal.app import Detail, KanbanApp
         fd, path = tempfile.mkstemp(suffix=".md")
         os.write(fd, SAMPLE.encode()); os.close(fd)
@@ -263,10 +263,8 @@ class ZoomTest(unittest.TestCase):
             app.gh.available = False
             async with app.run_test(size=(140, 16)) as pilot:
                 await pilot.pause()
-                await pilot.click("#list-inbox", offset=(3, 0))
-                await asyncio.sleep(0.2)
-                await pilot.double_click("#list-inbox", offset=(3, 0))   # on the selected card: no detail
-                await asyncio.sleep(0.4)
+                await pilot.click("#list-inbox", offset=(3, 0), times=3)   # a triple click (#38)
+                await asyncio.sleep(app.CLICK_CHAIN_TIME_THRESHOLD + 0.2)
                 await pilot.pause()
                 self.assertNotIsInstance(app.screen, Detail)
                 self.assertEqual(app.zoomed, "inbox")
